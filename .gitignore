@@ -36,3 +36,7 @@ yarn-error.log*
 python_packages/
 temp/
 
+# Firebase / Google Services (contains sensitive API keys)
+google-services.json
+GoogleService-Info.plist
+
