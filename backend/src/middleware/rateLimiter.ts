@@ -7,6 +7,7 @@ import rateLimit from 'express-rate-limit';
 export const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 100,
+  skip: (req) => req.path === '/status',
   message: {
     error: 'Too Many Requests',
     message: 'Too many requests from this client. Please try again after 15 minutes.',
