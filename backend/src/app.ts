@@ -24,11 +24,14 @@ const allowedOrigins = process.env.ALLOWED_ORIGINS
 
 console.log('[OmniPDF Backend] Allowed Origins:', allowedOrigins);
 
+const isLocalDevOrigin = (origin: string) =>
+  /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+
 app.use(
   cors({
     origin: (origin, callback) => {
-      // Allow server-to-server requests (no origin header) and whitelisted origins
-      if (!origin || allowedOrigins.includes(origin)) {
+      // Allow server-to-server requests (no origin), localhost dev servers, and whitelisted origins
+      if (!origin || allowedOrigins.includes(origin) || isLocalDevOrigin(origin)) {
         callback(null, true);
       } else {
         console.warn(`[CORS] Blocked request from unauthorized origin: ${origin}`);

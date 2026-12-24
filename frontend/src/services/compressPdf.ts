@@ -112,10 +112,9 @@ export async function compressPdfInBrowser(
       const arrayBuf = await blob.arrayBuffer();
       const jpegImage = await resultPdf.embedJpg(new Uint8Array(arrayBuf));
 
-      // Use points (1pt = 1/72 inch). pdfjs viewport is in CSS pixels at 96 DPI.
-      // Convert to pt: pts = pixels * 72 / (96 * scale)
-      const ptWidth = (width * 72) / (96 * scale);
-      const ptHeight = (height * 72) / (96 * scale);
+      // pdfjs viewport at scale=1 is already in 72 DPI PDF points
+      const ptWidth = width / scale;
+      const ptHeight = height / scale;
 
       const page = resultPdf.addPage([ptWidth, ptHeight]);
       page.drawImage(jpegImage, { x: 0, y: 0, width: ptWidth, height: ptHeight });

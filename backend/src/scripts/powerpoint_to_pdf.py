@@ -1,5 +1,6 @@
 import fitz
 import sys
+import html
 import pptx
 
 def powerpoint_to_pdf(input_path, output_path):
@@ -39,7 +40,7 @@ def powerpoint_to_pdf(input_path, output_path):
                         slide_paragraphs.append((p.level, p_text))
                         
         if slide_title:
-            html_content += f"<h1 style='color: #1e3a8a; font-size: 20px; margin-top: 0; margin-bottom: 20px; border-bottom: 1.5px solid #cbd5e1; padding-bottom: 8px;'>{slide_title}</h1>"
+            html_content += f"<h1 style='color: #1e3a8a; font-size: 20px; margin-top: 0; margin-bottom: 20px; border-bottom: 1.5px solid #cbd5e1; padding-bottom: 8px;'>{html.escape(slide_title)}</h1>"
         else:
             html_content += "<div style='height: 20px;'></div>"
             
@@ -49,7 +50,7 @@ def powerpoint_to_pdf(input_path, output_path):
                 prefix = "• " if level > 0 or len(slide_paragraphs) > 1 else ""
                 font_size = "13px" if level == 0 else "12px"
                 color = "#334155" if level == 0 else "#475569"
-                html_content += f"<p style='font-size: {font_size}; color: {color}; margin: 6px 0; {indent}'>{prefix}{text}</p>"
+                html_content += f"<p style='font-size: {font_size}; color: {color}; margin: 6px 0; {indent}'>{prefix}{html.escape(text)}</p>"
         else:
             html_content += "<p style='color: #94a3b8; font-style: italic; font-size: 12px;'>Empty Slide</p>"
             

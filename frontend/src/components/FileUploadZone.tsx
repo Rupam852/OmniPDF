@@ -1,4 +1,5 @@
 import React, { useState, useRef, DragEvent, useEffect } from 'react';
+import { Camera24Filled } from '@fluentui/react-icons';
 import * as pdfjs from 'pdfjs-dist';
 
 // Point the worker at the bundled worker file
@@ -10,6 +11,12 @@ pdfjs.GlobalWorkerOptions.workerSrc = new URL(
 const getFileExtension = (file: File): string => {
   const dotIndex = file.name.lastIndexOf('.');
   return dotIndex !== -1 ? file.name.substring(dotIndex + 1).toLowerCase() : '';
+};
+
+const formatFileSize = (bytes: number): string => {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 };
 
 const getFileColor = (file: File): string => {
@@ -155,12 +162,7 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
   const [progress, setProgress] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [selectedPreviewIndex, setSelectedPreviewIndex] = useState<number>(0);
-  const [showPreview, setShowPreview] = useState<boolean>(() => {
-    if (typeof window !== 'undefined') {
-      return window.innerWidth >= 768;
-    }
-    return true;
-  });
+  const [showPreview, setShowPreview] = useState<boolean>(false);
   const [bigPreviewUrls, setBigPreviewUrls] = useState<Record<string, string>>({});
   const [pdfPagePreviews, setPdfPagePreviews] = useState<Record<string, string>>({});
   const [isFileLoading, setIsFileLoading] = useState(false);
@@ -171,17 +173,23 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
   const [targetSize, setTargetSize] = useState<number>(500);
   const [targetUnit, setTargetUnit] = useState<'KB' | 'MB'>('KB');
   const [compressionPercent, setCompressionPercent] = useState<number>(50);
+  const [compressMode, setCompressMode] = useState<'percent' | 'exact'>('percent');
+  const [exactSizeInput, setExactSizeInput] = useState<string>('200');
   const [watermarkText, setWatermarkText] = useState('OmniPDF');
   const [watermarkFontSize, setWatermarkFontSize] = useState<number>(40);
   const [opacity, setOpacity] = useState<number>(0.15);
-  const [watermarkPosition, setWatermarkPosition] = useState('center');
-  const [summaryFormat, setSummaryFormat] = useState<'bullets' | 'paragraph'>('bullets');
-  const [geminiKey, setGeminiKey] = useState(() => localStorage.getItem('gemini_api_key') || '');
+  const [watermarkPosition, setWatermarkPosition] = useState('');
+  const [summaryFormat, setSummaryFormat] = useState<'bullets' | 'paragraph' | ''>('');
+  const [geminiKey, setGeminiKey] = useState(() => localStorage.getItem('groq_api_key') || '');
+  const [geminiModel, setGeminiModel] = useState(() => localStorage.getItem('openrouter_model') || 'auto');
+  const [showApiHelpModal, setShowApiHelpModal] = useState<boolean>(false);
   // Split
-  const [splitMode, setSplitMode] = useState<'all' | 'half' | 'range'>('all');
+  const [splitMode, setSplitMode] = useState<'all' | 'half' | 'range' | ''>('');
   const [pageRanges, setPageRanges] = useState('');
+  const [rangeFrom, setRangeFrom] = useState<string>('1');
+  const [rangeTo, setRangeTo] = useState<string>('2');
   // Rotate
-  const [rotateAngle, setRotateAngle] = useState<string>('90');
+  const [rotateAngle, setRotateAngle] = useState<string>('');
   const [rotatePages, setRotatePages] = useState<string>('all');
   // Remove pages
   const [pageNumbers, setPageNumbers] = useState('');
@@ -190,9 +198,9 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
   // Organize
   const [pageOrder, setPageOrder] = useState('');
   const [pageCount, setPageCount] = useState<number | null>(null);
-  const [organizeMode, setOrganizeMode] = useState<'reverse' | 'normal' | 'custom'>('reverse');
+  const [organizeMode, setOrganizeMode] = useState<'reverse' | 'normal' | 'custom' | ''>('');
   // Page numbers
-  const [pageNumPosition, setPageNumPosition] = useState('bottom-center');
+  const [pageNumPosition, setPageNumPosition] = useState('');
   const [pageNumStart, setPageNumStart] = useState<number>(1);
   const [pageNumPrefix, setPageNumPrefix] = useState('');
   // Protect / Unlock
@@ -253,7 +261,7 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
         canvas.width = video.videoWidth;
         canvas.height = video.videoHeight;
         context.drawImage(video, 0, 0, canvas.width, canvas.height);
-        
+
         canvas.toBlob((blob) => {
           if (blob) {
             const index = files.length + 1;
@@ -301,7 +309,7 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
               const arrayBuffer = await file.arrayBuffer();
               const loadingTask = pdfjs.getDocument({ data: new Uint8Array(arrayBuffer) });
               const pdfDoc = await loadingTask.promise;
-              
+
               if (file === pdfFiles[0]) {
                 firstPdfPageCount = pdfDoc.numPages;
               }
@@ -415,15 +423,20 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
     }
   }, [files]);
 
+  const bigPreviewUrlsRef = useRef<Record<string, string>>({});
+  useEffect(() => {
+    bigPreviewUrlsRef.current = bigPreviewUrls;
+  }, [bigPreviewUrls]);
+
   useEffect(() => {
     return () => {
-      Object.values(bigPreviewUrls).forEach(url => {
+      Object.values(bigPreviewUrlsRef.current).forEach(url => {
         try {
           URL.revokeObjectURL(url);
-        } catch (e) {}
+        } catch (e) { }
       });
     };
-  }, [bigPreviewUrls]);
+  }, []);
 
   useEffect(() => {
     if (selectedPreviewIndex >= files.length && files.length > 0) {
@@ -537,13 +550,13 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
     try {
       const valid = incoming.filter(f => {
         const ext = getFileExtension(f);
-        
+
         // Match by extension or MIME type for image tools
         if (toolId === 'jpg-to-pdf' || toolId === 'scan-to-pdf') {
           return ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'].includes(f.type) ||
-                 ['jpg', 'jpeg', 'png', 'webp'].includes(ext);
+            ['jpg', 'jpeg', 'png', 'webp'].includes(ext);
         }
-        
+
         // Define standard MIME-to-extension mappings for validation fallback
         const acceptedExtensions: Record<string, string[]> = {
           'application/pdf': ['pdf'],
@@ -570,14 +583,14 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
           toolId === 'jpg-to-pdf'
             ? 'Please upload JPG or PNG image files.'
             : toolId === 'word-to-pdf'
-            ? 'Please upload a valid Word document (.docx).'
-            : toolId === 'powerpoint-to-pdf'
-            ? 'Please upload a valid PowerPoint presentation (.pptx).'
-            : toolId === 'excel-to-pdf'
-            ? 'Please upload a valid Excel spreadsheet (.xlsx).'
-            : toolId === 'html-to-pdf'
-            ? 'Please upload a valid HTML file (.html).'
-            : 'Invalid file type. Please upload a valid PDF document.'
+              ? 'Please upload a valid Word document (.docx).'
+              : toolId === 'powerpoint-to-pdf'
+                ? 'Please upload a valid PowerPoint presentation (.pptx).'
+                : toolId === 'excel-to-pdf'
+                  ? 'Please upload a valid Excel spreadsheet (.xlsx).'
+                  : toolId === 'html-to-pdf'
+                    ? 'Please upload a valid HTML file (.html).'
+                    : 'Invalid file type. Please upload a valid PDF document.'
         );
         return;
       }
@@ -680,6 +693,19 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
     }
   };
 
+  useEffect(() => {
+    if (!errorMessage && !showPreview && !showApiHelpModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setErrorMessage(null);
+        setShowPreview(false);
+        setShowApiHelpModal(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [errorMessage, showPreview, showApiHelpModal]);
+
   const handleTriggerProcess = async () => {
     if (files.length === 0) {
       setErrorMessage('Please select at least one file to process.');
@@ -691,9 +717,174 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
       return;
     }
 
+    if (toolId === 'merge' && files.length < 2) {
+      setErrorMessage('Please upload at least 2 PDF files to merge.');
+      return;
+    }
+
+    if (toolId === 'compare' && files.length !== 2) {
+      setErrorMessage('Please upload exactly 2 PDF files to compare.');
+      return;
+    }
+
+    if (toolId === 'split' && !splitMode) {
+      setErrorMessage('Please choose a split mode.');
+      return;
+    }
+    if (toolId === 'rotate' && !rotateAngle) {
+      setErrorMessage('Please choose a rotation angle.');
+      return;
+    }
+    if (toolId === 'watermark' && !watermarkPosition) {
+      setErrorMessage('Please choose a watermark position.');
+      return;
+    }
+    if (toolId === 'page-numbers' && !pageNumPosition) {
+      setErrorMessage('Please choose a page number position.');
+      return;
+    }
+    if (toolId === 'organize-pdf' && !organizeMode) {
+      setErrorMessage('Please choose an organize mode.');
+      return;
+    }
+    if (toolId === 'ai-summarizer' && !summaryFormat) {
+      setErrorMessage('Please choose a summary format.');
+      return;
+    }
+    if (toolId === 'compress' && compressMode === 'exact') {
+      const val = parseFloat(exactSizeInput);
+      if (isNaN(val) || val <= 0) {
+        setErrorMessage('Please enter a valid target size greater than 0.');
+        return;
+      }
+      const targetBytes = targetUnit === 'MB' ? val * 1024 * 1024 : val * 1024;
+      const maxFileSize = Math.max(...files.map((f) => f.size));
+      if (targetBytes >= maxFileSize) {
+        setErrorMessage(
+          `Your PDF (${formatFileSize(maxFileSize)}) is already smaller than ${val} ${targetUnit}. Enter a smaller target size to compress.`
+        );
+        return;
+      }
+    }
+    if (toolId === 'crop' && (cropLeft + cropRight >= 100 || cropTop + cropBottom >= 100)) {
+      setErrorMessage('Crop margins cannot total 100% or more on either axis.');
+      return;
+    }
+
+    const validatePageSpec = (rawSpec: string, allowRanges: boolean): string | null => {
+      const tokens = rawSpec.split(',').map((t) => t.trim()).filter(Boolean);
+      if (tokens.length === 0) return 'Please enter at least one valid page number.';
+      for (const token of tokens) {
+        if (allowRanges && token.includes('-')) {
+          const match = /^(\d+)\s*-\s*(\d+)$/.exec(token);
+          if (!match) return `Invalid range "${token}". Use format like "1-3".`;
+          const a = parseInt(match[1], 10);
+          const b = parseInt(match[2], 10);
+          if (a < 1) return `Page numbers must start from 1 (got "${token}").`;
+          if (b < a) return `Invalid range "${token}" — start page cannot be greater than end page.`;
+          if (pageCount !== null && b > pageCount) {
+            return `Page ${b} in "${token}" exceeds this document's ${pageCount} page(s).`;
+          }
+        } else {
+          if (!/^\d+$/.test(token)) {
+            return allowRanges
+              ? `Invalid entry "${token}". Use numbers or ranges like "1-3, 5".`
+              : `Invalid page number "${token}". Enter numbers separated by commas (e.g. "3, 1, 2").`;
+          }
+          const n = parseInt(token, 10);
+          if (n < 1) return `Page numbers must start from 1 (got "${token}").`;
+          if (pageCount !== null && n > pageCount) {
+            return `Page ${n} is out of range (this document has ${pageCount} page(s)).`;
+          }
+        }
+      }
+      return null;
+    };
+
+    if (toolId === 'split' && splitMode === 'range') {
+      const rangeErr = validatePageSpec(pageRanges, true);
+      if (rangeErr) {
+        setErrorMessage(rangeErr);
+        return;
+      }
+    }
+    if (toolId === 'extract-pages') {
+      const extractErr = validatePageSpec(extractPageRanges, true);
+      if (extractErr) {
+        setErrorMessage(extractErr);
+        return;
+      }
+    }
+    if (toolId === 'remove-pages') {
+      const removeErr = validatePageSpec(pageNumbers, true);
+      if (removeErr) {
+        setErrorMessage(removeErr);
+        return;
+      }
+      if (pageCount !== null) {
+        const selectedSet = new Set<number>();
+        pageNumbers.split(',').forEach((raw) => {
+          const part = raw.trim();
+          if (!part) return;
+          if (part.includes('-')) {
+            const [aStr, bStr] = part.split('-');
+            const a = parseInt(aStr.trim(), 10);
+            const b = parseInt(bStr.trim(), 10);
+            for (let k = Math.min(a, b); k <= Math.max(a, b); k++) selectedSet.add(k);
+          } else {
+            selectedSet.add(parseInt(part, 10));
+          }
+        });
+        if (selectedSet.size >= pageCount) {
+          setErrorMessage('You cannot remove all pages from the PDF. At least 1 page must remain.');
+          return;
+        }
+      }
+    }
+    if (toolId === 'organize-pdf' && organizeMode === 'custom') {
+      if (!pageOrder.trim()) {
+        setErrorMessage('Please enter a custom page order (e.g., 3, 1, 2) or choose another mode.');
+        return;
+      }
+      const orderErr = validatePageSpec(pageOrder, false);
+      if (orderErr) {
+        setErrorMessage(orderErr);
+        return;
+      }
+    }
+    if (toolId === 'rotate' && rotatePages.trim().toLowerCase() !== 'all') {
+      const rotateErr = validatePageSpec(rotatePages, false);
+      if (rotateErr) {
+        setErrorMessage(rotateErr);
+        return;
+      }
+    }
+    if (toolId === 'watermark') {
+      if (!watermarkText.trim()) {
+        setErrorMessage('Please enter watermark text.');
+        return;
+      }
+      if (isNaN(watermarkFontSize) || watermarkFontSize < 6 || watermarkFontSize > 200) {
+        setErrorMessage('Watermark font size must be between 6 and 200.');
+        return;
+      }
+    }
+    if (toolId === 'page-numbers' && (isNaN(pageNumStart) || pageNumStart < 0)) {
+      setErrorMessage('Start page number must be 0 or greater.');
+      return;
+    }
+    if (toolId === 'protect' && pdfPassword.trim().length < 4) {
+      setErrorMessage('Please enter a password of at least 4 characters to protect this PDF.');
+      return;
+    }
+    if (toolId === 'sign' && !signatureText.trim()) {
+      setErrorMessage('Please enter your signature text before signing.');
+      return;
+    }
+
     const isAiRequired = ['ocr', 'ai-summarizer'].includes(toolId);
     if (isAiRequired && !geminiKey.trim()) {
-      setErrorMessage('A Google Gemini API key must be provided to use this tool.');
+      setErrorMessage('A Groq API key must be provided to use this tool. Click the "?" help icon to see how to get one.');
       return;
     }
 
@@ -732,7 +923,7 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
         // Slow down progress updates incrementally so the bar keeps moving,
         // but never hits 100% until the API response actually resolves.
         if (prev >= 98) {
-          return Math.min(99.5, prev + 0.1);
+          return Math.min(99, parseFloat((prev + 0.1).toFixed(1)));
         }
         const remaining = 100 - prev;
         const increment = Math.max(0.1, remaining * 0.15); // Logarithmic step
@@ -743,11 +934,14 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
     try {
       const options: Record<string, any> = {
         // Compress
-        targetSize, targetUnit,
+        compressMode,
+        compressionPercent,
+        targetSize: compressMode === 'exact' ? Math.max(1, parseFloat(exactSizeInput) || 200) : targetSize,
+        targetUnit,
         // Watermark
         watermarkText, watermarkFontSize, opacity,
         // AI tools
-        summaryFormat, geminiKey,
+        summaryFormat, geminiKey, geminiModel,
         // Split
         splitMode, pageRanges,
         // Rotate
@@ -786,28 +980,34 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
       clearInterval(interval);
       setIsProcessing(false);
       setProgress(0);
-      
+
       let errorMsg = err.message || 'Operation failed. Please try again.';
       const lowercaseMsg = errorMsg.toLowerCase();
       if (lowercaseMsg.includes('failed to fetch') || lowercaseMsg.includes('networkerror') || lowercaseMsg.includes('load failed')) {
         errorMsg = 'Could not connect to the PDF processing server. Please check your network connection or try again later.';
       } else if (lowercaseMsg.includes('cors') || lowercaseMsg.includes('origin')) {
         errorMsg = 'Connection refused due to security configuration (CORS). Please ensure you are running in an authorized environment.';
-      } else if (lowercaseMsg.includes('api key') || lowercaseMsg.includes('gemini') || lowercaseMsg.includes('generative')) {
-        errorMsg = 'Gemini AI processing failed. Please verify your Gemini API key and try again.';
       }
-      
+
       setErrorMessage(errorMsg);
     }
   };
 
-  const inputAccept = toolId === 'jpg-to-pdf'
+  const inputAccept = toolId === 'jpg-to-pdf' || toolId === 'scan-to-pdf'
     ? 'image/jpeg,image/jpg,image/png'
     : acceptedMimeTypes.join(',');
 
-  const supportText = toolId === 'jpg-to-pdf'
+  const supportText = toolId === 'jpg-to-pdf' || toolId === 'scan-to-pdf'
     ? 'Supports JPG and PNG images (Max 15MB combined)'
-    : 'Supports PDFs (Max 15MB combined)';
+    : toolId === 'word-to-pdf'
+      ? 'Supports Word (.docx) documents (Max 15MB combined)'
+      : toolId === 'powerpoint-to-pdf'
+        ? 'Supports PowerPoint (.pptx) presentations (Max 15MB combined)'
+        : toolId === 'excel-to-pdf'
+          ? 'Supports Excel (.xlsx) spreadsheets (Max 15MB combined)'
+          : toolId === 'html-to-pdf'
+            ? 'Supports HTML (.html) files (Max 15MB combined)'
+            : 'Supports PDFs (Max 15MB combined)';
 
 
 
@@ -887,11 +1087,9 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
                 transition: 'all 0.2s',
               }}
               title="Capture Scan Page"
+              aria-label="Capture Scan Page"
             >
-              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                <circle cx="12" cy="12" r="3" />
-                <path d="M19 10h.01M21 19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
-              </svg>
+              <Camera24Filled style={{ width: '26px', height: '26px' }} />
             </button>
             <button
               type="button"
@@ -989,117 +1187,65 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
         </>
       ) : (
         <div className="tool-workspace-layout-vertical">
-          {/* Big Preview Box spanning across the top */}
-          {showPreview && files.length > 0 && files[selectedPreviewIndex] && toolId !== 'unlock' && toolId !== 'protect' && (
-            <div className="big-dynamic-preview-container">
-              <div className="big-preview-header">
-                <span className="big-preview-title">
-                  🔍 Live Preview: {files[selectedPreviewIndex].name}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setShowPreview(false)}
-                  style={{
-                    background: 'rgba(255, 255, 255, 0.08)',
-                    border: '1px solid rgba(255, 255, 255, 0.1)',
-                    color: '#94a3b8',
-                    cursor: 'pointer',
-                    fontSize: '12px',
-                    fontWeight: 'bold',
-                    padding: '4px 10px',
-                    borderRadius: '4px',
-                    transition: 'all 0.2s',
-                  }}
-                >
-                  ✕ Close Preview
-                </button>
-              </div>
-              <div className="big-preview-content">
-                {renderBigPreview(files[selectedPreviewIndex])}
-              </div>
-            </div>
-          )}
-
           <div className="tool-workspace-layout">
             <div className="workspace-main-panel">
               <div className="file-list-header">
                 <span>Selected Files ({files.length})</span>
-                <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
+                <div className="file-list-actions">
                   {files.length > 0 && toolId !== 'unlock' && toolId !== 'protect' && (
                     <button
                       type="button"
                       onClick={() => setShowPreview(!showPreview)}
-                      className="add-more-btn"
-                      style={{
-                        background: showPreview ? 'rgba(59, 130, 246, 0.15)' : 'rgba(255, 255, 255, 0.05)',
-                        color: showPreview ? '#60a5fa' : '#cbd5e1',
-                        border: showPreview ? '1px solid rgba(59, 130, 246, 0.3)' : '1px solid rgba(255, 255, 255, 0.1)',
-                        padding: '6px 12px',
-                        borderRadius: '6px',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                      }}
+                      className={`add-more-btn preview-toggle-btn ${showPreview ? 'is-active' : ''}`}
                     >
                       {showPreview ? '👁️ Hide Preview' : '👁️ Show Preview'}
                     </button>
                   )}
-                  {toolId === 'scan-to-pdf' && (
+                  {toolId === 'scan-to-pdf' && !isCameraActive && (
                     <button
                       type="button"
                       onClick={() => setIsCameraActive(true)}
-                      className="add-more-btn"
-                      style={{
-                        background: 'rgba(59, 130, 246, 0.15)',
-                        color: '#60a5fa',
-                        border: '1px solid rgba(59, 130, 246, 0.3)',
-                        padding: '6px 12px',
-                        borderRadius: '6px',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                      }}
+                      className="add-more-btn preview-toggle-btn is-active"
                     >
                       📷 Scan Page
                     </button>
                   )}
                   {allowMultiple && (
-                    <button onClick={() => fileInputRef.current?.click()} className="add-more-btn">
+                    <button type="button" onClick={() => fileInputRef.current?.click()} className="add-more-btn">
                       + Add Files
                     </button>
                   )}
-                  <button onClick={clearFiles} className="clear-btn">Clear All</button>
+                  <button type="button" onClick={clearFiles} className="clear-btn">Clear All</button>
                 </div>
               </div>
               <div className="preview-file-list">
                 {files.map((file, index) => {
                   const rotation = fileRotations[file.name] || 0;
-                  const sizeMB = (file.size / 1024 / 1024).toFixed(2);
                   const fileColor = getFileColor(file);
                   const fileExt = getFileExtension(file);
                   const isSelected = selectedPreviewIndex === index;
 
                   return (
-                    <div 
-                      key={index} 
+                    <div
+                      key={index}
                       className={`preview-list-item ${isSelected ? 'selected-list-item' : ''}`}
                       onClick={() => setSelectedPreviewIndex(index)}
                     >
                       <div className="item-index-badge">{index + 1}</div>
-                      
+
                       <div className="item-file-badge" style={{ backgroundColor: fileColor }}>
                         {fileExt.toUpperCase() || 'FILE'}
                       </div>
-                      
+
                       <div className="item-details">
                         <span className="item-name" title={file.name}>{file.name}</span>
-                        <span className="item-meta">{sizeMB} MB</span>
+                        <span className="item-meta">{formatFileSize(file.size)}</span>
                       </div>
 
                       <div className="item-actions" onClick={(e) => e.stopPropagation()}>
-                        <button 
-                          type="button" 
-                          onClick={() => removeFile(index)} 
+                        <button
+                          type="button"
+                          onClick={() => removeFile(index)}
                           className="item-action-btn delete-btn"
                           title="Remove File"
                         >
@@ -1110,461 +1256,1024 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
                   );
                 })}
               </div>
-          </div>
-
-          <div className="changes-sidebar">
-            <div className="changes-sidebar-header">
-              <h3 className="changes-sidebar-title">⚙️ Changes Box</h3>
-              <div className="changes-summary-details">
-                <div className="summary-detail-row">
-                  <span>Selected files:</span>
-                  <strong>{files.length}</strong>
-                </div>
-                <div className="summary-detail-row">
-                  <span>Total Size:</span>
-                  <strong>{(files.reduce((acc, f) => acc + f.size, 0) / 1024 / 1024).toFixed(2)} MB</strong>
-                </div>
-                {pageCount !== null && (
-                  <div className="summary-detail-row">
-                    <span>Total Pages:</span>
-                    <strong>{pageCount}</strong>
-                  </div>
-                )}
-              </div>
             </div>
 
-            <div className="settings-panel">
-              <h4 className="settings-title">Options Configurator</h4>
-
-              {/* Gemini API Key for intelligence tools */}
-              {isIntelligence && (
-                <div className="setting-group">
-                  <label className="setting-label">Google Gemini API Key:</label>
-                  <input
-                    type="password"
-                    placeholder="Enter your Gemini API Key..."
-                    value={geminiKey}
-                    onChange={(e) => { setGeminiKey(e.target.value); localStorage.setItem('gemini_api_key', e.target.value); }}
-                    className="setting-input"
-                    id="gemini-api-key-input"
-                  />
-                </div>
-              )}
-
-              {/* COMPRESS options */}
-              {toolId === 'compress' && (
-                <div className="setting-group">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <label className="setting-label">Target Size (Compression Level):</label>
-                    <span style={{ fontSize: '13px', fontWeight: 'bold', color: '#60a5fa' }}>
-                      {compressionPercent}% of original ({((files.reduce((acc, f) => acc + f.size, 0)) * (compressionPercent / 100) / 1024).toFixed(0)} KB total)
-                    </span>
+            <div className="changes-sidebar">
+              <div className="changes-sidebar-header">
+                <h3 className="changes-sidebar-title">⚙️ Changes Box</h3>
+                <div className="changes-summary-details">
+                  <div className="summary-detail-row">
+                    <span>Selected files:</span>
+                    <strong>{files.length}</strong>
                   </div>
-                  <input
-                    type="range"
-                    min="10"
-                    max="90"
-                    value={compressionPercent}
-                    onChange={(e) => setCompressionPercent(parseInt(e.target.value, 10))}
-                    style={{
-                      width: '100%',
-                      accentColor: '#3b82f6',
-                      cursor: 'pointer',
-                      marginTop: '8px',
-                      height: '6px',
-                      borderRadius: '3px',
-                      background: '#1e293b',
-                      outline: 'none',
-                    }}
-                    id="compression-slider"
-                  />
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', color: '#64748b', marginTop: '4px' }}>
-                    <span>High Compression (10% size)</span>
-                    <span>Medium (50%)</span>
-                    <span>Low Compression (90% size)</span>
+                  <div className="summary-detail-row">
+                    <span>Total Size:</span>
+                    <strong>{formatFileSize(files.reduce((acc, f) => acc + f.size, 0))}</strong>
                   </div>
-                </div>
-              )}
-
-              {/* WATERMARK options */}
-              {toolId === 'watermark' && (
-                <>
-                  <div className="setting-group">
-                    <label className="setting-label">Watermark Text:</label>
-                    <input
-                      type="text"
-                      placeholder="e.g. CONFIDENTIAL"
-                      value={watermarkText}
-                      onChange={(e) => setWatermarkText(e.target.value)}
-                      className="setting-input"
-                      id="watermark-text-input"
-                    />
-                  </div>
-                  <div className="setting-group" style={{ marginTop: '10px' }}>
-                    <label className="setting-label">Font Size:</label>
-                    <input type="number" min="12" max="80" value={watermarkFontSize} onChange={(e) => setWatermarkFontSize(parseInt(e.target.value, 10) || 40)} className="setting-input" />
-                  </div>
-                  <div className="setting-group" style={{ marginTop: '10px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <label className="setting-label" style={{ marginBottom: 0 }}>Opacity:</label>
-                      <span style={{ fontSize: '13px', fontWeight: '600', color: '#3b82f6' }}>{Math.round(opacity * 100)}%</span>
-                    </div>
-                    <input
-                      type="range"
-                      min="0.05"
-                      max="1"
-                      step="0.05"
-                      value={opacity}
-                      onChange={(e) => setOpacity(parseFloat(e.target.value))}
-                      style={{
-                        width: '100%',
-                        accentColor: '#3b82f6',
-                        cursor: 'pointer',
-                        marginTop: '8px',
-                        height: '6px',
-                        borderRadius: '3px',
-                        background: '#1e293b',
-                        outline: 'none',
-                      }}
-                    />
-                  </div>
-                  <div className="setting-group" style={{ marginTop: '10px' }}>
-                    <label className="setting-label">Position Placement:</label>
-                    <select value={watermarkPosition} onChange={(e) => setWatermarkPosition(e.target.value)} className="setting-select">
-                      <option value="center">Center (rotated 45°)</option>
-                      <option value="top-left">Top Left (horizontal)</option>
-                      <option value="top-center">Top Center (horizontal)</option>
-                      <option value="top-right">Top Right (horizontal)</option>
-                      <option value="bottom-left">Bottom Left (horizontal)</option>
-                      <option value="bottom-center">Bottom Center (horizontal)</option>
-                      <option value="bottom-right">Bottom Right (horizontal)</option>
-                    </select>
-                  </div>
-                </>
-              )}
-
-              {/* SPLIT options */}
-              {toolId === 'split' && (
-                <>
-                  <div className="setting-group">
-                    <label className="setting-label">Split Mode:</label>
-                    <select value={splitMode} onChange={(e) => setSplitMode(e.target.value as any)} className="setting-select">
-                      <option value="all">Every Page (one PDF per page)</option>
-                      <option value="half">Split in Half (2 parts)</option>
-                      <option value="range">Custom Page Ranges</option>
-                    </select>
-                  </div>
-                  {splitMode === 'range' && (
-                    <div className="setting-group" style={{ marginTop: '10px' }}>
-                      <label className="setting-label">Page Ranges (e.g. "1-3,4-6,7"):</label>
-                      <input type="text" placeholder="1-3,4-6,7" value={pageRanges} onChange={(e) => setPageRanges(e.target.value)} className="setting-input" />
+                  {pageCount !== null && (
+                    <div className="summary-detail-row">
+                      <span>Total Pages:</span>
+                      <strong>{pageCount}</strong>
                     </div>
                   )}
-                </>
-              )}
-
-              {/* ROTATE options */}
-              {toolId === 'rotate' && (
-                <div className="setting-row">
-                  <div className="setting-col">
-                    <label className="setting-label">Rotation Angle:</label>
-                    <select value={rotateAngle} onChange={(e) => setRotateAngle(e.target.value)} className="setting-select">
-                      <option value="90">90° Clockwise</option>
-                      <option value="180">180° (Upside Down)</option>
-                      <option value="270">270° (Counter-Clockwise)</option>
-                    </select>
-                  </div>
-                  <div className="setting-col">
-                    <label className="setting-label">Pages:</label>
-                    <input type="text" placeholder="all  OR  1,3,5" value={rotatePages} onChange={(e) => setRotatePages(e.target.value)} className="setting-input" />
-                    <small className="setting-hint">Use "all" or comma-separated page numbers</small>
-                  </div>
                 </div>
-              )}
+              </div>
 
-              {/* REMOVE PAGES options */}
-              {toolId === 'remove-pages' && (
-                <div className="setting-group">
-                  <label className="setting-label">Pages to Remove (e.g. "1,3,5"):</label>
-                  <input type="text" placeholder="1,3,5" value={pageNumbers} onChange={(e) => setPageNumbers(e.target.value)} className="setting-input" />
-                  <small className="setting-hint">Comma-separated 1-indexed page numbers</small>
-                </div>
-              )}
+              {(isIntelligence ||
+                ['compress', 'watermark', 'split', 'rotate', 'remove-pages', 'extract-pages',
+                  'organize-pdf', 'page-numbers', 'protect', 'unlock', 'ai-summarizer',
+                  'crop', 'sign', 'redact'].includes(toolId)) && (
+                <div className="settings-panel">
+                  <h4 className="settings-title">Options Configurator</h4>
 
-              {/* EXTRACT PAGES options */}
-              {toolId === 'extract-pages' && (
-                <div className="setting-group">
-                  <label className="setting-label">Pages to Extract (e.g. "1-3,5,7-9"):</label>
-                  <input type="text" placeholder="1-3,5,7-9" value={extractPageRanges} onChange={(e) => setExtractPageRanges(e.target.value)} className="setting-input" />
-                  <small className="setting-hint">Use ranges (1-3) or individual pages (5), comma-separated</small>
-                </div>
-              )}
-
-              {/* ORGANIZE PDF options */}
-              {toolId === 'organize-pdf' && (
-                <>
+                {/* Groq API Key for intelligence tools */}
+                {isIntelligence && (
                   <div className="setting-group">
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <label className="setting-label">Page Order Mode:</label>
-                      {pageCount !== null && (
-                        <span style={{ fontSize: '11px', fontWeight: 'bold', color: '#60a5fa' }}>
-                          Detected {pageCount} pages
-                        </span>
-                      )}
+                    <div className="range-builder-header">
+                      <label className="setting-label" htmlFor="gemini-api-key-input">Groq API Key:</label>
+                      <button
+                        type="button"
+                        className="api-help-icon-btn"
+                        onClick={() => setShowApiHelpModal(true)}
+                        title="How to get a free Groq API Key"
+                        aria-label="How to get a free Groq API Key"
+                      >
+                        ?
+                      </button>
                     </div>
-                    <select
-                      value={organizeMode}
-                      onChange={(e) => setOrganizeMode(e.target.value as any)}
-                      className="setting-select"
-                    >
-                      <option value="reverse">
-                        {pageCount !== null ? `Down to Up (${pageCount} to 1)` : 'Down to Up (Reverse Pages)'}
-                      </option>
-                      <option value="normal">
-                        {pageCount !== null ? `Up to Down (1 to ${pageCount})` : 'Up to Down (Keep Original Order)'}
-                      </option>
-                      <option value="custom">Custom Page Order</option>
-                    </select>
+                    <input
+                      type="password"
+                      placeholder="gsk_..."
+                      value={geminiKey}
+                      onChange={(e) => {
+                        setGeminiKey(e.target.value);
+                        localStorage.setItem('groq_api_key', e.target.value);
+                      }}
+                      className="setting-input"
+                      id="gemini-api-key-input"
+                    />
                   </div>
-                  {organizeMode === 'custom' && (
-                    <div className="setting-group" style={{ marginTop: '10px' }}>
-                      <label className="setting-label">
-                        New Page Order (e.g. "3,1,2" for {pageCount || 3}-page PDF):
-                      </label>
+                )}
+
+                {/* COMPRESS options */}
+                {toolId === 'compress' && (
+                  <div className="setting-group range-builder">
+                    <div className="compress-mode-tabs">
+                      <button
+                        type="button"
+                        className={`compress-mode-tab ${compressMode === 'percent' ? 'active' : ''}`}
+                        onClick={() => setCompressMode('percent')}
+                      >
+                        By Percentage (%)
+                      </button>
+                      <button
+                        type="button"
+                        className={`compress-mode-tab ${compressMode === 'exact' ? 'active' : ''}`}
+                        onClick={() => setCompressMode('exact')}
+                      >
+                        Exact Target Size
+                      </button>
+                    </div>
+
+                    {compressMode === 'percent' ? (
+                      <>
+                        <div className="compress-presets-grid">
+                          {[
+                            { label: 'Extreme', pct: 25, desc: 'Smallest size' },
+                            { label: 'Balanced', pct: 50, desc: 'Recommended' },
+                            { label: 'High Quality', pct: 75, desc: 'Sharpest text' },
+                          ].map((preset) => (
+                            <button
+                              key={preset.pct}
+                              type="button"
+                              className={`compress-preset-card ${compressionPercent === preset.pct ? 'active' : ''}`}
+                              onClick={() => setCompressionPercent(preset.pct)}
+                            >
+                              <span className="compress-preset-title">{preset.label}</span>
+                              <span className="compress-preset-pct">{preset.pct}%</span>
+                              <span className="compress-preset-desc">{preset.desc}</span>
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="range-builder-header" style={{ marginTop: '4px' }}>
+                          <label className="setting-label">Custom Target Ratio:</label>
+                          <span className="range-page-badge">{compressionPercent}% of original</span>
+                        </div>
+                        <input
+                          type="range"
+                          min="10"
+                          max="90"
+                          value={compressionPercent}
+                          onChange={(e) => setCompressionPercent(parseInt(e.target.value, 10))}
+                          style={{
+                            width: '100%',
+                            accentColor: 'var(--colorBrandForeground1)',
+                            cursor: 'pointer',
+                            height: '6px',
+                          }}
+                          id="compression-slider"
+                        />
+                        <div className="compress-estimate-bar">
+                          <span>
+                            Original: <strong>{formatFileSize(files.reduce((acc, f) => acc + f.size, 0))}</strong>
+                          </span>
+                          <span>→</span>
+                          <span>
+                            Est. Output: <strong>~{formatFileSize(files.reduce((acc, f) => acc + f.size, 0) * (compressionPercent / 100))}</strong>
+                          </span>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="range-add-row">
+                          <input
+                            type="number"
+                            min={1}
+                            value={exactSizeInput}
+                            onChange={(e) => setExactSizeInput(e.target.value.replace(/[^\d.]/g, ''))}
+                            className="setting-input"
+                            style={{ flex: 1 }}
+                            placeholder="e.g. 200"
+                            aria-label="Exact target file size"
+                          />
+                          <select
+                            value={targetUnit}
+                            onChange={(e) => setTargetUnit(e.target.value as 'KB' | 'MB')}
+                            className="setting-select"
+                            style={{ width: '92px' }}
+                            aria-label="Size unit"
+                          >
+                            <option value="KB">KB</option>
+                            <option value="MB">MB</option>
+                          </select>
+                        </div>
+                        <div className="range-presets">
+                          {[
+                            { val: '100', unit: 'KB' as const, label: '100 KB' },
+                            { val: '200', unit: 'KB' as const, label: '200 KB' },
+                            { val: '500', unit: 'KB' as const, label: '500 KB' },
+                            { val: '1', unit: 'MB' as const, label: '1 MB' },
+                          ].map((q) => (
+                            <button
+                              key={q.label}
+                              type="button"
+                              className="range-preset-chip"
+                              onClick={() => {
+                                setExactSizeInput(q.val);
+                                setTargetUnit(q.unit);
+                              }}
+                            >
+                              {q.label}
+                            </button>
+                          ))}
+                        </div>
+                        <small className="setting-hint">Ideal for exam/govt portals with strict KB/MB upload limits</small>
+                      </>
+                    )}
+                  </div>
+                )}
+
+                {/* WATERMARK options */}
+                {toolId === 'watermark' && (
+                  <>
+                    <div className="setting-group">
+                      <label className="setting-label">Watermark Text:</label>
                       <input
                         type="text"
-                        placeholder="e.g. 3,1,2"
-                        value={pageOrder}
-                        onChange={(e) => setPageOrder(e.target.value)}
+                        placeholder="e.g. CONFIDENTIAL"
+                        value={watermarkText}
+                        onChange={(e) => setWatermarkText(e.target.value)}
                         className="setting-input"
+                        id="watermark-text-input"
                       />
-                      <small className="setting-hint">
-                        Comma-separated 1-indexed page numbers in desired order.
-                      </small>
                     </div>
-                  )}
-                </>
-              )}
+                    <div className="setting-group" style={{ marginTop: '10px' }}>
+                      <label className="setting-label">Font Size:</label>
+                      <input type="number" min="12" max="80" value={watermarkFontSize} onChange={(e) => setWatermarkFontSize(parseInt(e.target.value, 10) || 40)} className="setting-input" />
+                    </div>
+                    <div className="setting-group" style={{ marginTop: '10px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <label className="setting-label" style={{ marginBottom: 0 }}>Opacity:</label>
+                        <span style={{ fontSize: '13px', fontWeight: '600', color: '#3b82f6' }}>{Math.round(opacity * 100)}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min="0.05"
+                        max="1"
+                        step="0.05"
+                        value={opacity}
+                        onChange={(e) => setOpacity(parseFloat(e.target.value))}
+                        style={{
+                          width: '100%',
+                          accentColor: '#3b82f6',
+                          cursor: 'pointer',
+                          marginTop: '8px',
+                          height: '6px',
+                          borderRadius: '3px',
+                          background: '#1e293b',
+                          outline: 'none',
+                        }}
+                      />
+                    </div>
+                    <div className="setting-group" style={{ marginTop: '10px' }}>
+                      <label className="setting-label">Position Placement:</label>
+                      <select value={watermarkPosition} onChange={(e) => setWatermarkPosition(e.target.value)} className="setting-select">
+                        <option value="" disabled>Choose an option...</option>
+                        <option value="center">Center (rotated 45°)</option>
+                        <option value="top-left">Top Left (horizontal)</option>
+                        <option value="top-center">Top Center (horizontal)</option>
+                        <option value="top-right">Top Right (horizontal)</option>
+                        <option value="bottom-left">Bottom Left (horizontal)</option>
+                        <option value="bottom-center">Bottom Center (horizontal)</option>
+                        <option value="bottom-right">Bottom Right (horizontal)</option>
+                      </select>
+                    </div>
+                  </>
+                )}
 
-              {/* PAGE NUMBERS options */}
-              {toolId === 'page-numbers' && (
-                <>
+                {/* SPLIT options */}
+                {toolId === 'split' && (
+                  <>
+                    <div className="setting-group">
+                      <label className="setting-label">Split Mode:</label>
+                      <select value={splitMode} onChange={(e) => setSplitMode(e.target.value as any)} className="setting-select">
+                        <option value="" disabled>Choose an option...</option>
+                        <option value="all">Every Page (one PDF per page)</option>
+                        <option value="half">Split in Half (2 parts)</option>
+                        <option value="range">Custom Page Ranges</option>
+                      </select>
+                    </div>
+                    {splitMode === 'range' && (
+                      <div className="setting-group range-builder" style={{ marginTop: '12px' }}>
+                        <div className="range-builder-header">
+                          <label className="setting-label">Custom Page Ranges</label>
+                          {pageCount !== null && (
+                            <span className="range-page-badge">{pageCount} pages total</span>
+                          )}
+                        </div>
+
+                        {/* Quick Range Builder (From - To + Add) */}
+                        <div className="range-add-row">
+                          <input
+                            type="number"
+                            min={1}
+                            max={pageCount || undefined}
+                            value={rangeFrom}
+                            onChange={(e) => setRangeFrom(e.target.value.replace(/[^\d]/g, ''))}
+                            className="setting-input range-num-input"
+                            aria-label="From page"
+                            placeholder="From"
+                          />
+                          <span className="range-dash">to</span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={pageCount || undefined}
+                            value={rangeTo}
+                            onChange={(e) => setRangeTo(e.target.value.replace(/[^\d]/g, ''))}
+                            className="setting-input range-num-input"
+                            aria-label="To page"
+                            placeholder="To"
+                          />
+                          <button
+                            type="button"
+                            className="add-more-btn"
+                            onClick={() => {
+                              const fromNum = Math.max(1, parseInt(rangeFrom, 10) || 1);
+                              const toNum = Math.max(1, parseInt(rangeTo, 10) || fromNum);
+                              const start = Math.min(fromNum, toNum);
+                              const end = Math.max(fromNum, toNum);
+                              const clampedEnd = pageCount ? Math.min(end, pageCount) : end;
+                              const clampedStart = pageCount ? Math.min(start, pageCount) : start;
+                              const token = clampedStart === clampedEnd ? `${clampedStart}` : `${clampedStart}-${clampedEnd}`;
+                              setPageRanges((prev) => (prev.trim() ? `${prev.trim()}, ${token}` : token));
+                            }}
+                          >
+                            + Add
+                          </button>
+                        </div>
+
+                        {/* Quick Presets */}
+                        {pageCount !== null && pageCount >= 2 && (
+                          <div className="range-presets">
+                            <button
+                              type="button"
+                              className="range-preset-chip"
+                              onClick={() => setPageRanges(`1, ${pageCount}`)}
+                            >
+                              First &amp; Last (1, {pageCount})
+                            </button>
+                            <button
+                              type="button"
+                              className="range-preset-chip"
+                              onClick={() => {
+                                const parts: string[] = [];
+                                for (let p = 1; p <= pageCount; p += 2) {
+                                  parts.push(p + 1 <= pageCount ? `${p}-${p + 1}` : `${p}`);
+                                }
+                                setPageRanges(parts.join(', '));
+                              }}
+                            >
+                              Every 2 Pages
+                            </button>
+                            {pageCount > 5 && (
+                              <button
+                                type="button"
+                                className="range-preset-chip"
+                                onClick={() => {
+                                  const parts: string[] = [];
+                                  for (let p = 1; p <= pageCount; p += 5) {
+                                    parts.push(Math.min(p + 4, pageCount) > p ? `${p}-${Math.min(p + 4, pageCount)}` : `${p}`);
+                                  }
+                                  setPageRanges(parts.join(', '));
+                                }}
+                              >
+                                Every 5 Pages
+                              </button>
+                            )}
+                          </div>
+                        )}
+
+                        <input
+                          type="text"
+                          placeholder="e.g. 1-3, 4-6, 7"
+                          value={pageRanges}
+                          onChange={(e) => setPageRanges(e.target.value)}
+                          className="setting-input"
+                        />
+
+                        {/* Live Parsed Parts Preview */}
+                        {pageRanges.trim() && (
+                          <div className="range-pills-list">
+                            {pageRanges
+                              .split(',')
+                              .map((p) => p.trim())
+                              .filter(Boolean)
+                              .map((part, idx) => {
+                                const match = /^(\d+)(?:\s*-\s*(\d+))?$/.exec(part);
+                                const a = match ? parseInt(match[1], 10) : NaN;
+                                const b = match && match[2] ? parseInt(match[2], 10) : a;
+                                const invalid =
+                                  !match ||
+                                  a < 1 ||
+                                  b < a ||
+                                  (pageCount !== null && b > pageCount);
+                                return (
+                                  <span
+                                    key={`${part}-${idx}`}
+                                    className={`range-pill ${invalid ? 'is-invalid' : ''}`}
+                                  >
+                                    Part {idx + 1}: {invalid ? `Invalid (${part})` : a === b ? `Page ${a}` : `Pages ${a}–${b}`}
+                                  </span>
+                                );
+                              })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </>
+                )}
+
+                {/* ROTATE options */}
+                {toolId === 'rotate' && (
                   <div className="setting-row">
-                    <div className="setting-col" style={{ flex: 2 }}>
-                      <label className="setting-label">Position:</label>
-                      <select value={pageNumPosition} onChange={(e) => setPageNumPosition(e.target.value)} className="setting-select">
-                        <option value="bottom-center">Bottom Center</option>
-                        <option value="bottom-left">Bottom Left</option>
-                        <option value="bottom-right">Bottom Right</option>
-                        <option value="top-center">Top Center</option>
-                        <option value="top-left">Top Left</option>
-                        <option value="top-right">Top Right</option>
+                    <div className="setting-col">
+                      <label className="setting-label">Rotation Angle:</label>
+                      <select value={rotateAngle} onChange={(e) => setRotateAngle(e.target.value)} className="setting-select">
+                        <option value="" disabled>Choose an option...</option>
+                        <option value="90">90° Clockwise</option>
+                        <option value="180">180° (Upside Down)</option>
+                        <option value="270">270° (Counter-Clockwise)</option>
                       </select>
                     </div>
                     <div className="setting-col">
-                      <label className="setting-label">Start Number:</label>
-                      <input type="number" min="0" value={pageNumStart} onChange={(e) => setPageNumStart(parseInt(e.target.value, 10) || 1)} className="setting-input" />
+                      <label className="setting-label">Pages:</label>
+                      <input type="text" placeholder="all  OR  1,3,5" value={rotatePages} onChange={(e) => setRotatePages(e.target.value)} className="setting-input" />
+                      <small className="setting-hint">Use "all" or comma-separated page numbers</small>
                     </div>
                   </div>
-                  <div className="setting-group" style={{ marginTop: '10px' }}>
-                    <label className="setting-label">Prefix (optional, e.g. "Page "):</label>
-                    <input type="text" placeholder="Page " value={pageNumPrefix} onChange={(e) => setPageNumPrefix(e.target.value)} className="setting-input" />
-                  </div>
-                </>
-              )}
+                )}
 
-              {/* PROTECT options */}
-              {toolId === 'protect' && (
-                <div className="setting-group">
-                  <label className="setting-label">Password to Encrypt PDF:</label>
-                  <div style={{ position: 'relative' }}>
-                    <input
-                      type={showPassword ? "text" : "password"}
-                      placeholder="Enter encryption password..."
-                      value={pdfPassword}
-                      onChange={(e) => setPdfPassword(e.target.value)}
-                      className="setting-input"
-                      id="protect-password-input"
-                      style={{ paddingRight: '40px' }}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword(!showPassword)}
-                      style={{
-                        position: 'absolute',
-                        right: '12px',
-                        top: '50%',
-                        transform: 'translateY(-50%)',
-                        background: 'none',
-                        border: 'none',
-                        cursor: 'pointer',
-                        color: '#64748b',
-                        display: 'flex',
-                        alignItems: 'center',
-                        padding: 0
-                      }}
-                      title={showPassword ? "Hide Password" : "Show Password"}
-                    >
-                      {showPassword ? (
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                          <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" />
-                          <line x1="1" y1="1" x2="23" y2="23" />
-                        </svg>
-                      ) : (
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                          <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                          <circle cx="12" cy="12" r="3" />
-                        </svg>
+                {/* REMOVE PAGES options */}
+                {toolId === 'remove-pages' && (
+                  <div className="setting-group range-builder">
+                    <div className="range-builder-header">
+                      <label className="setting-label">Pages to Remove</label>
+                      {pageCount !== null && (
+                        <span className="range-page-badge">{pageCount} pages total</span>
                       )}
-                    </button>
-                  </div>
-                  <small className="setting-hint">⚠️ Note: Make sure to remember this password; it will be required to open the PDF. Uses strong AES-256 encryption.</small>
-                </div>
-              )}
+                    </div>
 
-              {/* UNLOCK options */}
-              {toolId === 'unlock' && (
-                <div className="setting-group">
-                  <label className="setting-label">PDF Password to Unlock:</label>
-                  <div style={{ position: 'relative' }}>
+                    {pageCount !== null && pageCount >= 1 && (
+                      <div className="range-presets">
+                        <button type="button" className="range-preset-chip" onClick={() => setPageNumbers('1')}>
+                          First Page
+                        </button>
+                        <button type="button" className="range-preset-chip" onClick={() => setPageNumbers(`${pageCount}`)}>
+                          Last Page
+                        </button>
+                        <button
+                          type="button"
+                          className="range-preset-chip"
+                          onClick={() => {
+                            const odds = Array.from({ length: pageCount }, (_, i) => i + 1).filter(p => p % 2 === 1);
+                            setPageNumbers(odds.join(', '));
+                          }}
+                        >
+                          Odd Pages
+                        </button>
+                        <button
+                          type="button"
+                          className="range-preset-chip"
+                          onClick={() => {
+                            const evens = Array.from({ length: pageCount }, (_, i) => i + 1).filter(p => p % 2 === 0);
+                            setPageNumbers(evens.join(', '));
+                          }}
+                        >
+                          Even Pages
+                        </button>
+                        {pageNumbers && (
+                          <button type="button" className="range-preset-chip" onClick={() => setPageNumbers('')}>
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Quick Range Builder (From - To + Add) */}
+                    <div className="range-add-row">
+                      <input
+                        type="number"
+                        min={1}
+                        max={pageCount || undefined}
+                        value={rangeFrom}
+                        onChange={(e) => setRangeFrom(e.target.value.replace(/[^\d]/g, ''))}
+                        className="setting-input range-num-input"
+                        aria-label="From page"
+                      />
+                      <span className="range-dash">to</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={pageCount || undefined}
+                        value={rangeTo}
+                        onChange={(e) => setRangeTo(e.target.value.replace(/[^\d]/g, ''))}
+                        className="setting-input range-num-input"
+                        aria-label="To page"
+                      />
+                      <button
+                        type="button"
+                        className="add-more-btn"
+                        onClick={() => {
+                          const fromNum = Math.max(1, parseInt(rangeFrom, 10) || 1);
+                          const toNum = Math.max(1, parseInt(rangeTo, 10) || fromNum);
+                          const start = Math.min(fromNum, toNum);
+                          const end = Math.max(fromNum, toNum);
+                          const clampedEnd = pageCount ? Math.min(end, pageCount) : end;
+                          const clampedStart = pageCount ? Math.min(start, pageCount) : start;
+                          const token = clampedStart === clampedEnd ? `${clampedStart}` : `${clampedStart}-${clampedEnd}`;
+                          setPageNumbers((prev) => (prev.trim() ? `${prev.trim()}, ${token}` : token));
+                        }}
+                      >
+                        + Add Range
+                      </button>
+                    </div>
+
+                    {pageCount !== null && pageCount <= 40 && (
+                      <div className="page-chip-grid">
+                        {Array.from({ length: pageCount }, (_, i) => i + 1).map((p) => {
+                          const selectedSet = new Set<number>();
+                          pageNumbers.split(',').forEach((raw) => {
+                            const part = raw.trim();
+                            if (!part) return;
+                            if (part.includes('-')) {
+                              const [aStr, bStr] = part.split('-');
+                              const a = parseInt(aStr.trim(), 10);
+                              const b = parseInt(bStr.trim(), 10);
+                              if (!isNaN(a) && !isNaN(b)) {
+                                for (let k = Math.min(a, b); k <= Math.max(a, b); k++) selectedSet.add(k);
+                              }
+                            } else {
+                              const n = parseInt(part, 10);
+                              if (!isNaN(n)) selectedSet.add(n);
+                            }
+                          });
+                          const isSelected = selectedSet.has(p);
+                          return (
+                            <button
+                              key={p}
+                              type="button"
+                              className={`page-chip ${isSelected ? 'selected-danger' : ''}`}
+                              onClick={() => {
+                                if (isSelected) selectedSet.delete(p);
+                                else selectedSet.add(p);
+                                setPageNumbers(Array.from(selectedSet).sort((a, b) => a - b).join(', '));
+                              }}
+                              aria-pressed={isSelected}
+                            >
+                              {p}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
                     <input
-                      type={showPassword ? "text" : "password"}
-                      placeholder="Enter password to unlock PDF..."
-                      value={pdfPassword}
-                      onChange={(e) => setPdfPassword(e.target.value)}
+                      type="text"
+                      placeholder="e.g. 1-3, 5, 7-9"
+                      value={pageNumbers}
+                      onChange={(e) => setPageNumbers(e.target.value)}
                       className="setting-input"
-                      id="unlock-password-input"
-                      style={{ paddingRight: '40px' }}
                     />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword(!showPassword)}
-                      style={{
-                        position: 'absolute',
-                        right: '12px',
-                        top: '50%',
-                        transform: 'translateY(-50%)',
-                        background: 'none',
-                        border: 'none',
-                        cursor: 'pointer',
-                        color: '#64748b',
-                        display: 'flex',
-                        alignItems: 'center',
-                        padding: 0
-                      }}
-                      title={showPassword ? "Hide Password" : "Show Password"}
-                    >
-                      {showPassword ? (
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                          <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" />
-                          <line x1="1" y1="1" x2="23" y2="23" />
-                        </svg>
-                      ) : (
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                          <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                          <circle cx="12" cy="12" r="3" />
-                        </svg>
+                    <small className="setting-hint">Click page numbers, add a range (1-5), or type comma-separated pages</small>
+                  </div>
+                )}
+
+                {/* EXTRACT PAGES options */}
+                {toolId === 'extract-pages' && (
+                  <div className="setting-group range-builder">
+                    <div className="range-builder-header">
+                      <label className="setting-label">Pages to Extract</label>
+                      {pageCount !== null && (
+                        <span className="range-page-badge">{pageCount} pages total</span>
                       )}
-                    </button>
+                    </div>
+
+                    {pageCount !== null && pageCount >= 1 && (
+                      <div className="range-presets">
+                        <button type="button" className="range-preset-chip" onClick={() => setExtractPageRanges('1')}>
+                          First Page
+                        </button>
+                        <button type="button" className="range-preset-chip" onClick={() => setExtractPageRanges(`${pageCount}`)}>
+                          Last Page
+                        </button>
+                        <button
+                          type="button"
+                          className="range-preset-chip"
+                          onClick={() => {
+                            const odds = Array.from({ length: pageCount }, (_, i) => i + 1).filter(p => p % 2 === 1);
+                            setExtractPageRanges(odds.join(', '));
+                          }}
+                        >
+                          Odd Pages
+                        </button>
+                        <button
+                          type="button"
+                          className="range-preset-chip"
+                          onClick={() => {
+                            const evens = Array.from({ length: pageCount }, (_, i) => i + 1).filter(p => p % 2 === 0);
+                            setExtractPageRanges(evens.join(', '));
+                          }}
+                        >
+                          Even Pages
+                        </button>
+                        {extractPageRanges && (
+                          <button type="button" className="range-preset-chip" onClick={() => setExtractPageRanges('')}>
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Quick Range Builder (From - To + Add) */}
+                    <div className="range-add-row">
+                      <input
+                        type="number"
+                        min={1}
+                        max={pageCount || undefined}
+                        value={rangeFrom}
+                        onChange={(e) => setRangeFrom(e.target.value.replace(/[^\d]/g, ''))}
+                        className="setting-input range-num-input"
+                        aria-label="From page"
+                      />
+                      <span className="range-dash">to</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={pageCount || undefined}
+                        value={rangeTo}
+                        onChange={(e) => setRangeTo(e.target.value.replace(/[^\d]/g, ''))}
+                        className="setting-input range-num-input"
+                        aria-label="To page"
+                      />
+                      <button
+                        type="button"
+                        className="add-more-btn"
+                        onClick={() => {
+                          const fromNum = Math.max(1, parseInt(rangeFrom, 10) || 1);
+                          const toNum = Math.max(1, parseInt(rangeTo, 10) || fromNum);
+                          const start = Math.min(fromNum, toNum);
+                          const end = Math.max(fromNum, toNum);
+                          const clampedEnd = pageCount ? Math.min(end, pageCount) : end;
+                          const clampedStart = pageCount ? Math.min(start, pageCount) : start;
+                          const token = clampedStart === clampedEnd ? `${clampedStart}` : `${clampedStart}-${clampedEnd}`;
+                          setExtractPageRanges((prev) => (prev.trim() ? `${prev.trim()}, ${token}` : token));
+                        }}
+                      >
+                        + Add Range
+                      </button>
+                    </div>
+
+                    {pageCount !== null && pageCount <= 40 && (
+                      <div className="page-chip-grid">
+                        {Array.from({ length: pageCount }, (_, i) => i + 1).map((p) => {
+                          const selectedSet = new Set<number>();
+                          extractPageRanges.split(',').forEach((raw) => {
+                            const part = raw.trim();
+                            if (!part) return;
+                            if (part.includes('-')) {
+                              const [aStr, bStr] = part.split('-');
+                              const a = parseInt(aStr.trim(), 10);
+                              const b = parseInt(bStr.trim(), 10);
+                              if (!isNaN(a) && !isNaN(b)) {
+                                for (let k = Math.min(a, b); k <= Math.max(a, b); k++) selectedSet.add(k);
+                              }
+                            } else {
+                              const n = parseInt(part, 10);
+                              if (!isNaN(n)) selectedSet.add(n);
+                            }
+                          });
+                          const isSelected = selectedSet.has(p);
+                          return (
+                            <button
+                              key={p}
+                              type="button"
+                              className={`page-chip ${isSelected ? 'selected' : ''}`}
+                              onClick={() => {
+                                if (isSelected) selectedSet.delete(p);
+                                else selectedSet.add(p);
+                                setExtractPageRanges(Array.from(selectedSet).sort((a, b) => a - b).join(', '));
+                              }}
+                              aria-pressed={isSelected}
+                            >
+                              {p}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <input
+                      type="text"
+                      placeholder="e.g. 1-3, 5, 7-9"
+                      value={extractPageRanges}
+                      onChange={(e) => setExtractPageRanges(e.target.value)}
+                      className="setting-input"
+                    />
+                    <small className="setting-hint">Click page numbers, add a range (1-5), or type ranges (1-3, 5)</small>
                   </div>
-                  <small className="setting-hint">⚠️ Note: Enter the password that was used to protect this PDF document.</small>
-                </div>
-              )}
+                )}
 
-              {/* AI Summarizer format */}
-              {toolId === 'ai-summarizer' && (
-                <div className="setting-group">
-                  <label className="setting-label">Summary Format:</label>
-                  <select value={summaryFormat} onChange={(e) => setSummaryFormat(e.target.value as any)} className="setting-select" id="summary-format-select">
-                    <option value="bullets">Key Bullet Points</option>
-                    <option value="paragraph">Fluid Narrative Summary</option>
-                  </select>
-                </div>
-              )}
-
-
-
-              {/* CROP options */}
-              {toolId === 'crop' && (
-                <div className="setting-group">
-                  <label className="setting-label">Crop Margins (percentage):</label>
-                  <div style={{ display: 'flex', gap: '8px', marginTop: '8px' }}>
-                    <div style={{ flex: 1 }}>
-                      <label style={{ fontSize: '11px', color: '#64748b' }}>Left (%)</label>
-                      <input type="number" min="0" max="49" value={cropLeft} onChange={(e) => setCropLeft(parseInt(e.target.value, 10) || 0)} className="setting-input" />
+                {/* ORGANIZE PDF options */}
+                {toolId === 'organize-pdf' && (
+                  <>
+                    <div className="setting-group">
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <label className="setting-label">Page Order Mode:</label>
+                        {pageCount !== null && (
+                          <span style={{ fontSize: '11px', fontWeight: 'bold', color: '#60a5fa' }}>
+                            Detected {pageCount} pages
+                          </span>
+                        )}
+                      </div>
+                      <select
+                        value={organizeMode}
+                        onChange={(e) => setOrganizeMode(e.target.value as any)}
+                        className="setting-select"
+                      >
+                        <option value="" disabled>Choose an option...</option>
+                        <option value="reverse">
+                          {pageCount !== null ? `Down to Up (${pageCount} to 1)` : 'Down to Up (Reverse Pages)'}
+                        </option>
+                        <option value="normal">
+                          {pageCount !== null ? `Up to Down (1 to ${pageCount})` : 'Up to Down (Keep Original Order)'}
+                        </option>
+                        <option value="custom">Custom Page Order</option>
+                      </select>
                     </div>
-                    <div style={{ flex: 1 }}>
-                      <label style={{ fontSize: '11px', color: '#64748b' }}>Top (%)</label>
-                      <input type="number" min="0" max="49" value={cropTop} onChange={(e) => setCropTop(parseInt(e.target.value, 10) || 0)} className="setting-input" />
+                    {organizeMode === 'custom' && (
+                      <div className="setting-group" style={{ marginTop: '10px' }}>
+                        <label className="setting-label">
+                          New Page Order (e.g. "3,1,2" for {pageCount || 3}-page PDF):
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="e.g. 3,1,2"
+                          value={pageOrder}
+                          onChange={(e) => setPageOrder(e.target.value)}
+                          className="setting-input"
+                        />
+                        <small className="setting-hint">
+                          Comma-separated 1-indexed page numbers in desired order.
+                        </small>
+                      </div>
+                    )}
+                  </>
+                )}
+
+                {/* PAGE NUMBERS options */}
+                {toolId === 'page-numbers' && (
+                  <>
+                    <div className="setting-row">
+                      <div className="setting-col" style={{ flex: 2 }}>
+                        <label className="setting-label">Position:</label>
+                        <select value={pageNumPosition} onChange={(e) => setPageNumPosition(e.target.value)} className="setting-select">
+                          <option value="" disabled>Choose an option...</option>
+                          <option value="bottom-center">Bottom Center</option>
+                          <option value="bottom-left">Bottom Left</option>
+                          <option value="bottom-right">Bottom Right</option>
+                          <option value="top-center">Top Center</option>
+                          <option value="top-left">Top Left</option>
+                          <option value="top-right">Top Right</option>
+                        </select>
+                      </div>
+                      <div className="setting-col">
+                        <label className="setting-label">Start Number:</label>
+                        <input type="number" min="0" value={pageNumStart} onChange={(e) => setPageNumStart(parseInt(e.target.value, 10) || 1)} className="setting-input" />
+                      </div>
                     </div>
-                    <div style={{ flex: 1 }}>
-                      <label style={{ fontSize: '11px', color: '#64748b' }}>Right (%)</label>
-                      <input type="number" min="0" max="49" value={cropRight} onChange={(e) => setCropRight(parseInt(e.target.value, 10) || 0)} className="setting-input" />
+                    <div className="setting-group" style={{ marginTop: '10px' }}>
+                      <label className="setting-label">Prefix (optional, e.g. "Page "):</label>
+                      <input type="text" placeholder="Page " value={pageNumPrefix} onChange={(e) => setPageNumPrefix(e.target.value)} className="setting-input" />
                     </div>
-                    <div style={{ flex: 1 }}>
-                      <label style={{ fontSize: '11px', color: '#64748b' }}>Bottom (%)</label>
-                      <input type="number" min="0" max="49" value={cropBottom} onChange={(e) => setCropBottom(parseInt(e.target.value, 10) || 0)} className="setting-input" />
+                  </>
+                )}
+
+                {/* PROTECT options */}
+                {toolId === 'protect' && (
+                  <div className="setting-group">
+                    <label className="setting-label">Password to Encrypt PDF:</label>
+                    <div style={{ position: 'relative' }}>
+                      <input
+                        type={showPassword ? "text" : "password"}
+                        placeholder="Enter encryption password..."
+                        value={pdfPassword}
+                        onChange={(e) => setPdfPassword(e.target.value)}
+                        className="setting-input"
+                        id="protect-password-input"
+                        style={{ paddingRight: '40px' }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        style={{
+                          position: 'absolute',
+                          right: '12px',
+                          top: '50%',
+                          transform: 'translateY(-50%)',
+                          background: 'none',
+                          border: 'none',
+                          cursor: 'pointer',
+                          color: '#64748b',
+                          display: 'flex',
+                          alignItems: 'center',
+                          padding: 0
+                        }}
+                        title={showPassword ? "Hide Password" : "Show Password"}
+                      >
+                        {showPassword ? (
+                          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                            <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" />
+                            <line x1="1" y1="1" x2="23" y2="23" />
+                          </svg>
+                        ) : (
+                          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                            <circle cx="12" cy="12" r="3" />
+                          </svg>
+                        )}
+                      </button>
+                    </div>
+                    <small className="setting-hint">⚠️ Note: Make sure to remember this password; it will be required to open the PDF. Uses strong AES-256 encryption.</small>
+                  </div>
+                )}
+
+                {/* UNLOCK options */}
+                {toolId === 'unlock' && (
+                  <div className="setting-group">
+                    <label className="setting-label">PDF Password to Unlock:</label>
+                    <div style={{ position: 'relative' }}>
+                      <input
+                        type={showPassword ? "text" : "password"}
+                        placeholder="Enter password to unlock PDF..."
+                        value={pdfPassword}
+                        onChange={(e) => setPdfPassword(e.target.value)}
+                        className="setting-input"
+                        id="unlock-password-input"
+                        style={{ paddingRight: '40px' }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        style={{
+                          position: 'absolute',
+                          right: '12px',
+                          top: '50%',
+                          transform: 'translateY(-50%)',
+                          background: 'none',
+                          border: 'none',
+                          cursor: 'pointer',
+                          color: '#64748b',
+                          display: 'flex',
+                          alignItems: 'center',
+                          padding: 0
+                        }}
+                        title={showPassword ? "Hide Password" : "Show Password"}
+                      >
+                        {showPassword ? (
+                          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                            <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" />
+                            <line x1="1" y1="1" x2="23" y2="23" />
+                          </svg>
+                        ) : (
+                          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                            <circle cx="12" cy="12" r="3" />
+                          </svg>
+                        )}
+                      </button>
+                    </div>
+                    <small className="setting-hint">⚠️ Note: Enter the password that was used to protect this PDF document.</small>
+                  </div>
+                )}
+
+                {/* AI Summarizer format */}
+                {toolId === 'ai-summarizer' && (
+                  <div className="setting-group">
+                    <label className="setting-label">Summary Format:</label>
+                    <select value={summaryFormat} onChange={(e) => setSummaryFormat(e.target.value as any)} className="setting-select" id="summary-format-select">
+                      <option value="" disabled>Choose an option...</option>
+                      <option value="bullets">Key Bullet Points</option>
+                      <option value="paragraph">Fluid Narrative Summary</option>
+                    </select>
+                  </div>
+                )}
+
+
+
+                {/* CROP options */}
+                {toolId === 'crop' && (
+                  <div className="setting-group">
+                    <label className="setting-label">Crop Margins (percentage):</label>
+                    <div style={{ display: 'flex', gap: '8px', marginTop: '8px' }}>
+                      <div style={{ flex: 1 }}>
+                        <label style={{ fontSize: '11px', color: '#64748b' }}>Left (%)</label>
+                        <input type="number" min="0" max="49" value={cropLeft} onChange={(e) => setCropLeft(parseInt(e.target.value, 10) || 0)} className="setting-input" />
+                      </div>
+                      <div style={{ flex: 1 }}>
+                        <label style={{ fontSize: '11px', color: '#64748b' }}>Top (%)</label>
+                        <input type="number" min="0" max="49" value={cropTop} onChange={(e) => setCropTop(parseInt(e.target.value, 10) || 0)} className="setting-input" />
+                      </div>
+                      <div style={{ flex: 1 }}>
+                        <label style={{ fontSize: '11px', color: '#64748b' }}>Right (%)</label>
+                        <input type="number" min="0" max="49" value={cropRight} onChange={(e) => setCropRight(parseInt(e.target.value, 10) || 0)} className="setting-input" />
+                      </div>
+                      <div style={{ flex: 1 }}>
+                        <label style={{ fontSize: '11px', color: '#64748b' }}>Bottom (%)</label>
+                        <input type="number" min="0" max="49" value={cropBottom} onChange={(e) => setCropBottom(parseInt(e.target.value, 10) || 0)} className="setting-input" />
+                      </div>
                     </div>
                   </div>
-                </div>
+                )}
+
+
+                {/* SIGN options */}
+                {toolId === 'sign' && (
+                  <div className="setting-group">
+                    <label className="setting-label">Signature Text (Typed Name):</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. John Doe"
+                      value={signatureText}
+                      onChange={(e) => setSignatureText(e.target.value)}
+                      className="setting-input"
+                      id="signature-text-input"
+                    />
+                  </div>
+                )}
+
+                {/* REDACT options */}
+                {toolId === 'redact' && (
+                  <div className="setting-group">
+                    <label className="setting-label">Term to Redact (blackout):</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Email, SSN, confidential info..."
+                      value={redactTerm}
+                      onChange={(e) => setRedactTerm(e.target.value)}
+                      className="setting-input"
+                      id="redact-term-input"
+                    />
+                  </div>
+                )}
+              </div>
               )}
 
-
-              {/* SIGN options */}
-              {toolId === 'sign' && (
-                <div className="setting-group">
-                  <label className="setting-label">Signature Text (Typed Name):</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. John Doe"
-                    value={signatureText}
-                    onChange={(e) => setSignatureText(e.target.value)}
-                    className="setting-input"
-                    id="signature-text-input"
-                  />
-                </div>
-              )}
-
-              {/* REDACT options */}
-              {toolId === 'redact' && (
-                <div className="setting-group">
-                  <label className="setting-label">Term to Redact (blackout):</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Email, SSN, confidential info..."
-                    value={redactTerm}
-                    onChange={(e) => setRedactTerm(e.target.value)}
-                    className="setting-input"
-                    id="redact-term-input"
-                  />
-                </div>
-              )}
-
-              {/* No-op message for tools with no options */}
-              {!isIntelligence &&
-                !['compress', 'watermark', 'split', 'rotate', 'remove-pages', 'extract-pages',
-                  'organize-pdf', 'page-numbers', 'protect', 'unlock', 'ai-summarizer',
-                  'crop', 'sign', 'redact'].includes(toolId) && (
-                <p style={{ color: '#64748b', fontSize: '13px', margin: '0' }}>No additional options required for this tool.</p>
+              {/* Process Button */}
+              {!isProcessing && (
+                <button onClick={handleTriggerProcess} className="process-btn" id="process-btn">
+                  ⚡ Process &amp; Download
+                </button>
               )}
             </div>
-
-            {renderGuide()}
-
-            {/* Process Button */}
-            {!isProcessing && (
-              <button onClick={handleTriggerProcess} className="process-btn" id="process-btn">
-                ⚡ Process &amp; Download
-              </button>
-            )}
           </div>
         </div>
-      </div>
+      )}
+
+      {showApiHelpModal && (
+        <div
+          className="privacy-modal-overlay"
+          onClick={() => setShowApiHelpModal(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="api-help-title"
+        >
+          <div className="privacy-modal-content api-help-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="privacy-modal-header">
+              <h3 id="api-help-title">How to Get a Free Groq API Key</h3>
+              <button
+                type="button"
+                className="close-modal-btn"
+                onClick={() => setShowApiHelpModal(false)}
+                aria-label="Close Help"
+              >
+                &times;
+              </button>
+            </div>
+            <div className="privacy-modal-body">
+              <p>Groq provides ultra-fast free inference using Qwen 3.8 27B:</p>
+              <ol className="api-help-steps">
+                <li>Open <strong>console.groq.com</strong> and sign in with Google or GitHub.</li>
+                <li>Go to <strong>API Keys</strong> (<a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">console.groq.com/keys</a>) and click <strong>Create API Key</strong>.</li>
+                <li>Copy the key starting with <code>gsk_...</code>.</li>
+                <li>Paste it into the <strong>Groq API Key</strong> box — it stays saved in your browser only.</li>
+              </ol>
+            </div>
+            <div className="privacy-modal-footer" style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
+              <a
+                href="https://console.groq.com/keys"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-primary"
+                style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}
+              >
+                Open console.groq.com/keys ↗
+              </a>
+              <button
+                type="button"
+                className="action-btn-primary"
+                onClick={() => setShowApiHelpModal(false)}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showPreview && files.length > 0 && files[selectedPreviewIndex] && toolId !== 'unlock' && toolId !== 'protect' && (
+        <div className="privacy-modal-overlay" onClick={() => setShowPreview(false)}>
+          <div className="privacy-modal-content output-preview-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="privacy-modal-header">
+              <h3>Preview: {files[selectedPreviewIndex].name}</h3>
+              <button
+                type="button"
+                className="close-modal-btn"
+                onClick={() => setShowPreview(false)}
+                aria-label="Close Preview"
+              >
+                &times;
+              </button>
+            </div>
+            <div className="output-preview-body">
+              {renderBigPreview(files[selectedPreviewIndex])}
+            </div>
+          </div>
+        </div>
       )}
 
       {errorMessage && (
-        <div className="error-container">
-          <span className="error-text">⚠️ {errorMessage}</span>
+        <div
+          className="error-modal-overlay"
+          onClick={() => setErrorMessage(null)}
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="error-modal-title"
+        >
+          <div className="error-modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="error-modal-icon" aria-hidden="true">⚠️</div>
+            <h3 id="error-modal-title" className="error-modal-title">Action Required</h3>
+            <p className="error-modal-message">{errorMessage}</p>
+            <button
+              type="button"
+              className="btn-primary error-modal-btn"
+              onClick={() => setErrorMessage(null)}
+              autoFocus
+            >
+              OK
+            </button>
+          </div>
         </div>
       )}
 
@@ -1584,16 +2293,16 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
             </div>
             <h3 className="web-loading-title">Processing {toolName}</h3>
             <p className="web-loading-subtitle">
-              {progress < 30 
-                ? 'Uploading files securely...' 
-                : progress < 70 
-                ? 'Performing PDF operations...' 
-                : 'Packaging results for download...'}
+              {progress < 30
+                ? 'Uploading files securely...'
+                : progress < 70
+                  ? 'Performing PDF operations...'
+                  : 'Packaging results for download...'}
             </p>
             <div className="web-loading-progress-container">
               <div className="web-loading-progress-fill" style={{ width: `${progress}%` }} />
             </div>
-            <div className="web-loading-progress-text">{progress}%</div>
+            <div className="web-loading-progress-text">{Math.round(progress)}%</div>
           </div>
         </div>
       )}

@@ -1,5 +1,6 @@
 import fitz
 import sys
+import html
 import openpyxl
 
 def excel_to_pdf(input_path, output_path):
@@ -18,7 +19,7 @@ def excel_to_pdf(input_path, output_path):
         if sheet.max_row <= 1 and sheet.max_column <= 1 and not sheet.cell(1, 1).value:
             continue
             
-        html_content += f"<h2 style='color: #1e3a8a; border-bottom: 2px solid #cbd5e1; padding-bottom: 6px; font-size: 16px; margin-top: 20px;'>{sheet_name}</h2>"
+        html_content += f"<h2 style='color: #1e3a8a; border-bottom: 2px solid #cbd5e1; padding-bottom: 6px; font-size: 16px; margin-top: 20px;'>{html.escape(str(sheet_name))}</h2>"
         html_content += "<table style='border-collapse: collapse; font-size: 9px; margin-bottom: 30px; width: 100%; min-width: 400px;'>"
         
         # Read rows
@@ -41,7 +42,7 @@ def excel_to_pdf(input_path, output_path):
                 except ValueError:
                     align_style = "text-align: left;"
                     
-                html_content += f"<td style='border: 1px solid #cbd5e1; padding: 5px; min-width: 40px; {bg_style} {weight_style} {align_style}'>{val}</td>"
+                html_content += f"<td style='border: 1px solid #cbd5e1; padding: 5px; min-width: 40px; {bg_style} {weight_style} {align_style}'>{html.escape(val)}</td>"
             html_content += "</tr>"
         html_content += "</table>"
         

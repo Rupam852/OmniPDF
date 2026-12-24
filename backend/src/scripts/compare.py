@@ -1,6 +1,7 @@
 import fitz
 import sys
 import difflib
+import html
 
 def compare_pdfs(pdf1_path, pdf2_path, report_path):
     try:
@@ -31,17 +32,17 @@ def compare_pdfs(pdf1_path, pdf2_path, report_path):
         change_detected = False
         for line in diff:
             if line.startswith('+ '):
-                html_report += f"<div style='color: #16a34a; background-color: #f0fdf4; padding: 2px 5px;'><b>+</b> {line[2:]}</div>"
+                html_report += f"<div style='color: #16a34a; background-color: #f0fdf4; padding: 2px 5px;'><b>+</b> {html.escape(line[2:])}</div>"
                 change_detected = True
             elif line.startswith('- '):
-                html_report += f"<div style='color: #dc2626; background-color: #fef2f2; padding: 2px 5px;'><b>-</b> {line[2:]}</div>"
+                html_report += f"<div style='color: #dc2626; background-color: #fef2f2; padding: 2px 5px;'><b>-</b> {html.escape(line[2:])}</div>"
                 change_detected = True
             elif line.startswith('? '):
                 continue
             else:
                 # Show context lines only if not completely empty
                 if line.strip():
-                    html_report += f"<div style='color: #64748b; padding: 2px 5px;'>&nbsp;&nbsp;{line[2:]}</div>"
+                    html_report += f"<div style='color: #64748b; padding: 2px 5px;'>&nbsp;&nbsp;{html.escape(line[2:])}</div>"
                     
         if not change_detected:
             html_report += "<div style='color: #16a34a; font-family: Arial, sans-serif; text-align: center; padding: 20px; font-size: 13px;'><b>No differences found. The documents are identical!</b></div>"

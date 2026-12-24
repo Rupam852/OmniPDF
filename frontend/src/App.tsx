@@ -1,4 +1,37 @@
 import { useState, useEffect, useCallback } from 'react';
+import JSZip from 'jszip';
+import {
+  DocumentAdd24Filled,
+  Cut24Filled,
+  DocumentDismiss24Filled,
+  Bookmark24Filled,
+  Grid24Filled,
+  Camera24Filled,
+  ArrowMinimize24Filled,
+  Wrench24Filled,
+  ScanText24Filled,
+  Image24Filled,
+  DocumentText24Filled,
+  SlideText24Filled,
+  Table24Filled,
+  Code24Filled,
+  ImageMultiple24Filled,
+  DocumentEdit24Filled,
+  SlideLayout24Filled,
+  TableSimple24Filled,
+  Archive24Filled,
+  ArrowRotateClockwise24Filled,
+  NumberSymbolSquare24Filled,
+  Drop24Filled,
+  Crop24Filled,
+  Form24Filled,
+  LockOpen24Filled,
+  LockClosed24Filled,
+  Signature24Filled,
+  EyeOff24Filled,
+  DocumentSplitHint24Filled,
+  Sparkle24Filled,
+} from '@fluentui/react-icons';
 import { FileUploadZone } from './components/FileUploadZone';
 import { OmniPdfApi } from './services/api';
 import { compressPdfInBrowser } from './services/compressPdf';
@@ -22,9 +55,16 @@ interface Tool {
 }
 
 export default function App() {
-  const [showLandingPage, setShowLandingPage] = useState<boolean>(true);
+  const [showLandingPage, setShowLandingPage] = useState<boolean>(() => {
+    const h = window.location.hash.replace('#', '');
+    if (!h || h === 'home') return true;
+    return false;
+  });
   const [showPrivacyModal, setShowPrivacyModal] = useState<boolean>(false);
-  const [activeTab, setActiveTab] = useState<string>('All');
+  const [showTermsModal, setShowTermsModal] = useState<boolean>(false);
+  const [activeTab, setActiveTab] = useState<string>(() => {
+    return sessionStorage.getItem('omnipdf-active-tab') || 'All';
+  });
   const [selectedTool, setSelectedTool] = useState<Tool | null>(null);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
   const [openDropdown, setOpenDropdown] = useState<'convert' | 'alltools' | null>(null);
@@ -32,6 +72,39 @@ export default function App() {
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(null);
   const [isLandingMobileMenuOpen, setIsLandingMobileMenuOpen] = useState<boolean>(false);
   const [isSwitchDropdownOpen, setIsSwitchDropdownOpen] = useState<boolean>(false);
+  const [queueState, setQueueState] = useState<{ inQueue: boolean; activeJobs: number }>({
+    inQueue: false,
+    activeJobs: 0,
+  });
+  const [outputPreviewModal, setOutputPreviewModal] = useState<{ url: string; fileName: string } | null>(null);
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    const saved = localStorage.getItem('omnipdf-theme');
+    if (saved === 'light' || saved === 'dark') return saved;
+    return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  });
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem('omnipdf-theme', theme);
+  }, [theme]);
+
+  const toggleTheme = () => setTheme(prev => (prev === 'dark' ? 'light' : 'dark'));
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsSwitchDropdownOpen(false);
+        setOpenDropdown(null);
+        setShowPrivacyModal(false);
+        setShowTermsModal(false);
+        setIsMobileMenuOpen(false);
+        setIsLandingMobileMenuOpen(false);
+        setOutputPreviewModal(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   // ── Toast Notification System ────────────────────────────────────────────
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -100,11 +173,7 @@ export default function App() {
       description: 'Combine PDFs in the order you want with the easiest PDF merger available.',
       category: 'organize',
       iconColor: '#f97316',
-      iconPath: (
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M12 5v14M5 12h14" />
-        </svg>
-      )
+      iconPath: <DocumentAdd24Filled />
     },
     {
       id: 'split',
@@ -112,11 +181,7 @@ export default function App() {
       description: 'Separate one page or a whole set for easy conversion into independent PDF files.',
       category: 'organize',
       iconColor: '#f97316',
-      iconPath: (
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M3 14h18M3 10h18" />
-        </svg>
-      )
+      iconPath: <Cut24Filled />
     },
     {
       id: 'remove-pages',
@@ -124,13 +189,7 @@ export default function App() {
       description: 'Delete PDF pages from your file to keep only what you need.',
       category: 'organize',
       iconColor: '#f97316',
-      iconPath: (
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-          <line x1="9" y1="9" x2="15" y2="15" />
-          <line x1="15" y1="9" x2="9" y2="15" />
-        </svg>
-      )
+      iconPath: <DocumentDismiss24Filled />
     },
     {
       id: 'extract-pages',
@@ -138,11 +197,7 @@ export default function App() {
       description: 'Extract specific pages from your PDF file and save them as a new document.',
       category: 'organize',
       iconColor: '#f97316',
-      iconPath: (
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M4 22V4c0-.5.2-1 .6-1.4C5 2.2 5.5 2 6 2h12c.5 0 1 .2 1.4.6.4.4.6.9.6 1.4v18l-8-4-8 4z" />
-        </svg>
-      )
+      iconPath: <Bookmark24Filled />
     },
     {
       id: 'organize-pdf',
@@ -150,14 +205,7 @@ export default function App() {
       description: 'Sort pages of your PDF file however you like. Delete PDF pages or add PDF pages.',
       category: 'organize',
       iconColor: '#f97316',
-      iconPath: (
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <rect x="3" y="3" width="7" height="9" rx="1" />
-          <rect x="14" y="3" width="7" height="5" rx="1" />
-          <rect x="14" y="12" width="7" height="9" rx="1" />
-          <rect x="3" y="16" width="7" height="5" rx="1" />
-        </svg>
-      )
+      iconPath: <Grid24Filled />
     },
     {
       id: 'scan-to-pdf',
@@ -165,12 +213,7 @@ export default function App() {
       description: 'Capture document scans from your mobile device and send them instantly to your browser.',
       category: 'organize',
       iconColor: '#f97316',
-      iconPath: (
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
-          <circle cx="12" cy="13" r="4" />
-        </svg>
-      )
+      iconPath: <Camera24Filled />
     },
     // Optimize PDF
     {
@@ -179,11 +222,7 @@ export default function App() {
       description: 'Reduce file size while optimizing for maximal PDF quality.',
       category: 'optimize',
       iconColor: '#22c55e',
-      iconPath: (
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M4 14h16M12 3v7M12 21v-7" />
-        </svg>
-      )
+      iconPath: <ArrowMinimize24Filled />
     },
     {
       id: 'repair',
@@ -191,11 +230,7 @@ export default function App() {
       description: 'Repair a damaged PDF and recover data from corrupt PDF. Fix PDF files.',
       category: 'optimize',
       iconColor: '#22c55e',
-      iconPath: (
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
-        </svg>
-      )
+      iconPath: <Wrench24Filled />
     },
     {
       id: 'ocr',
@@ -203,11 +238,7 @@ export default function App() {
       description: 'Convert scanned PDF to searchable, selectable text using Gemini 1.5 Flash AI. (Requires Gemini API Key)',
       category: 'optimize',
       iconColor: '#22c55e',
-      iconPath: (
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M4 7V4h3M17 4h3v3M4 17v3h3M17 20h3v-3M9 10h6M9 14h6" />
-        </svg>
-      )
+      iconPath: <ScanText24Filled />
     },
     // Convert To PDF
     {
@@ -216,13 +247,7 @@ export default function App() {
       description: 'Convert JPG images to PDF in seconds. Easily adjust orientation and margins.',
       category: 'convert_to',
       iconColor: '#eab308',
-      iconPath: (
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-          <circle cx="8.5" cy="8.5" r="1.5" />
-          <polyline points="21 15 16 10 5 21" />
-        </svg>
-      )
+      iconPath: <Image24Filled />
     },
     {
       id: 'word-to-pdf',
@@ -230,14 +255,7 @@ export default function App() {
       description: 'Make DOC and DOCX files easy to read by converting them to PDF.',
       category: 'convert_to',
       iconColor: '#2563eb',
-      iconPath: (
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-          <polyline points="14 2 14 8 20 8" />
-          <line x1="8" y1="13" x2="16" y2="13" />
-          <line x1="8" y1="17" x2="12" y2="17" />
-        </svg>
-      )
+      iconPath: <DocumentText24Filled />
     },
     {
       id: 'powerpoint-to-pdf',
@@ -245,12 +263,7 @@ export default function App() {
       description: 'Make PPT and PPTX slideshows easy to view by converting them to PDF.',
       category: 'convert_to',
       iconColor: '#ea580c',
-      iconPath: (
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-          <path d="M9 17V7l7 5-7 5z" />
-        </svg>
-      )
+      iconPath: <SlideText24Filled />
     },
     {
       id: 'excel-to-pdf',
@@ -258,15 +271,7 @@ export default function App() {
       description: 'Make EXCEL spreadsheets easy to read by converting them to PDF.',
       category: 'convert_to',
       iconColor: '#16a34a',
-      iconPath: (
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-          <line x1="3" y1="9" x2="21" y2="9" />
-          <line x1="3" y1="15" x2="21" y2="15" />
-          <line x1="9" y1="3" x2="9" y2="21" />
-          <line x1="15" y1="3" x2="15" y2="21" />
-        </svg>
-      )
+      iconPath: <Table24Filled />
     },
     {
       id: 'html-to-pdf',
@@ -274,13 +279,7 @@ export default function App() {
       description: 'Convert webpages in HTML to PDF. Copy and paste the URL of the page you want.',
       category: 'convert_to',
       iconColor: '#ca8a04',
-      iconPath: (
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <polyline points="16 18 22 12 16 6" />
-          <polyline points="8 6 2 12 8 18" />
-          <line x1="12" y1="4" x2="12" y2="20" />
-        </svg>
-      )
+      iconPath: <Code24Filled />
     },
     // Convert From PDF
     {
@@ -289,13 +288,7 @@ export default function App() {
       description: 'Convert each PDF page into a JPG or extract all images contained in a PDF.',
       category: 'convert_from',
       iconColor: '#eab308',
-      iconPath: (
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7" />
-          <circle cx="18.5" cy="5.5" r="1.5" />
-          <polyline points="21 15 16 10 5 21" />
-        </svg>
-      )
+      iconPath: <ImageMultiple24Filled />
     },
     {
       id: 'pdf-to-word',
@@ -303,13 +296,7 @@ export default function App() {
       description: 'Easily convert your PDF files into easy to edit DOC and DOCX documents.',
       category: 'convert_from',
       iconColor: '#3b82f6',
-      iconPath: (
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-          <polyline points="14 2 14 8 20 8" />
-          <text x="7" y="17" fontSize="8" fontWeight="bold" fill="currentColor">W</text>
-        </svg>
-      )
+      iconPath: <DocumentEdit24Filled />
     },
     {
       id: 'pdf-to-powerpoint',
@@ -317,13 +304,7 @@ export default function App() {
       description: 'Turn your PDF files into easy to edit PPT and PPTX slideshows.',
       category: 'convert_from',
       iconColor: '#ea580c',
-      iconPath: (
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-          <polyline points="14 2 14 8 20 8" />
-          <text x="7" y="17" fontSize="8" fontWeight="bold" fill="currentColor">P</text>
-        </svg>
-      )
+      iconPath: <SlideLayout24Filled />
     },
     {
       id: 'pdf-to-excel',
@@ -331,13 +312,7 @@ export default function App() {
       description: 'Pull data straight from PDFs into Excel spreadsheets in a few short seconds.',
       category: 'convert_from',
       iconColor: '#16a34a',
-      iconPath: (
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-          <polyline points="14 2 14 8 20 8" />
-          <text x="7" y="17" fontSize="8" fontWeight="bold" fill="currentColor">X</text>
-        </svg>
-      )
+      iconPath: <TableSimple24Filled />
     },
     {
       id: 'pdf-to-pdfa',
@@ -345,13 +320,7 @@ export default function App() {
       description: 'Transform your PDF to PDF/A, the ISO-standardized version of PDF for long-term archiving.',
       category: 'convert_from',
       iconColor: '#1d4ed8',
-      iconPath: (
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-          <polyline points="14 2 14 8 20 8" />
-          <rect x="7" y="11" width="10" height="7" rx="1" />
-        </svg>
-      )
+      iconPath: <Archive24Filled />
     },
     // Edit PDF
     {
@@ -360,11 +329,7 @@ export default function App() {
       description: 'Rotate your PDFs the way you need them. You can even rotate multiple PDFs at once!',
       category: 'edit',
       iconColor: '#a855f7',
-      iconPath: (
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67" />
-        </svg>
-      )
+      iconPath: <ArrowRotateClockwise24Filled />
     },
     {
       id: 'page-numbers',
@@ -372,12 +337,7 @@ export default function App() {
       description: 'Add page numbers into PDFs with ease. Choose your positions, dimensions, typography.',
       category: 'edit',
       iconColor: '#a855f7',
-      iconPath: (
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-          <path d="M10 9h2v6M8 15h6" />
-        </svg>
-      )
+      iconPath: <NumberSymbolSquare24Filled />
     },
     {
       id: 'watermark',
@@ -385,13 +345,7 @@ export default function App() {
       description: 'Stamp an image or text over your PDF in seconds. Choose the typography and position.',
       category: 'edit',
       iconColor: '#a855f7',
-      iconPath: (
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <circle cx="12" cy="12" r="10" />
-          <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
-          <line x1="12" y1="17" x2="12.01" y2="17" />
-        </svg>
-      )
+      iconPath: <Drop24Filled />
     },
     {
       id: 'crop',
@@ -399,11 +353,7 @@ export default function App() {
       description: 'Crop margins of PDF documents or select specific areas, then apply changes.',
       category: 'edit',
       iconColor: '#a855f7',
-      iconPath: (
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M6 1v17h17M1 6h17v17" />
-        </svg>
-      )
+      iconPath: <Crop24Filled />
     },
     {
       id: 'pdf-forms',
@@ -411,14 +361,7 @@ export default function App() {
       description: 'Detect form fields automatically, create interactive fillable PDFs, or fill forms.',
       category: 'edit',
       iconColor: '#a855f7',
-      iconPath: (
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-          <line x1="8" y1="8" x2="16" y2="8" />
-          <line x1="8" y1="12" x2="16" y2="12" />
-          <line x1="8" y1="16" x2="12" y2="16" />
-        </svg>
-      )
+      iconPath: <Form24Filled />
     },
     // PDF Security
     {
@@ -427,12 +370,7 @@ export default function App() {
       description: 'Remove PDF password security, giving you the freedom to use your PDFs as you want.',
       category: 'security',
       iconColor: '#1e40af',
-      iconPath: (
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-          <path d="M7 11V7a5 5 0 0 1 9.9-1" />
-        </svg>
-      )
+      iconPath: <LockOpen24Filled />
     },
     {
       id: 'protect',
@@ -440,12 +378,7 @@ export default function App() {
       description: 'Protect PDF files with a password. Encrypt PDF documents to prevent unauthorized access.',
       category: 'security',
       iconColor: '#1e40af',
-      iconPath: (
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-          <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-        </svg>
-      )
+      iconPath: <LockClosed24Filled />
     },
     {
       id: 'sign',
@@ -453,11 +386,7 @@ export default function App() {
       description: 'Sign yourself or request electronic signatures from others.',
       category: 'security',
       iconColor: '#1e40af',
-      iconPath: (
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M20 20H4M20 4c-.88 0-1.72.35-2.34.98L7 15l-3 4 4-3 10.02-10.02C18.65 5.36 19 4.7 19 4a1 1 0 0 0-1-1Z" />
-        </svg>
-      )
+      iconPath: <Signature24Filled />
     },
     {
       id: 'redact',
@@ -465,12 +394,7 @@ export default function App() {
       description: 'Redact text and graphics to permanently remove sensitive information from a PDF.',
       category: 'security',
       iconColor: '#1e40af',
-      iconPath: (
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <rect x="3" y="3" width="18" height="18" rx="2" />
-          <line x1="6" y1="12" x2="18" y2="12" />
-        </svg>
-      )
+      iconPath: <EyeOff24Filled />
     },
     {
       id: 'compare',
@@ -478,12 +402,7 @@ export default function App() {
       description: 'Show a side-by-side document comparison and easily spot changes between different versions.',
       category: 'security',
       iconColor: '#1e40af',
-      iconPath: (
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <rect x="2" y="3" width="9" height="18" rx="1" />
-          <rect x="13" y="3" width="9" height="18" rx="1" />
-        </svg>
-      )
+      iconPath: <DocumentSplitHint24Filled />
     },
     // PDF Intelligence
     {
@@ -492,60 +411,87 @@ export default function App() {
       description: 'Quickly generate concise summaries from articles, paragraphs, and essays using Gemini.',
       category: 'intelligence',
       iconColor: '#6366f1',
-      iconPath: (
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
-        </svg>
-      )
+      iconPath: <Sparkle24Filled />
     }
   ];
 
-  // Sync selectedTool and processedResult with URL hash for persistent routes & back-button gesture support
+  // Persist active category tab across refreshes
+  useEffect(() => {
+    sessionStorage.setItem('omnipdf-active-tab', activeTab);
+  }, [activeTab]);
+
+  // Sync selectedTool, showLandingPage, and processedResult with URL hash
   useEffect(() => {
     if (selectedTool) {
       const targetHash = processedResult ? `${selectedTool.id}-success` : selectedTool.id;
       if (window.location.hash !== `#${targetHash}`) {
         window.location.hash = targetHash;
       }
+    } else if (!showLandingPage) {
+      if (window.location.hash !== '#workspace') {
+        window.location.hash = 'workspace';
+      }
     } else {
       if (window.location.hash !== '') {
         window.history.pushState(null, '', window.location.pathname + window.location.search);
-        window.dispatchEvent(new HashChangeEvent('hashchange'));
       }
     }
-  }, [selectedTool, processedResult]);
+  }, [selectedTool, processedResult, showLandingPage]);
 
   useEffect(() => {
-    const handleHashChange = () => {
+    const syncFromHash = (isInitialMount: boolean) => {
       const currentHash = window.location.hash.replace('#', '');
-      if (!currentHash) {
+      if (!currentHash || currentHash === 'home') {
+        setShowLandingPage(true);
+        setSelectedTool(null);
+        setProcessedResult(null);
+      } else if (currentHash === 'workspace') {
+        setShowLandingPage(false);
         setSelectedTool(null);
         setProcessedResult(null);
       } else {
         const isSuccess = currentHash.endsWith('-success');
         const toolId = isSuccess ? currentHash.slice(0, -8) : currentHash;
         const matched = tools.find(t => t.id === toolId);
-        
+
         if (matched) {
+          setShowLandingPage(false);
           setSelectedTool(matched);
-          if (!isSuccess) {
+          // Only on initial page load/refresh: strip -success and show pre-work screen.
+          // Do NOT clear processedResult when navigating to #<tool>-success after processing.
+          if (isInitialMount && isSuccess) {
+            window.history.replaceState(null, '', `#${matched.id}`);
+            setProcessedResult(null);
+          } else if (!isSuccess) {
             setProcessedResult(null);
           }
         } else {
+          setShowLandingPage(true);
           setSelectedTool(null);
           setProcessedResult(null);
         }
       }
     };
 
-    handleHashChange();
-    window.addEventListener('hashchange', handleHashChange);
-    return () => window.removeEventListener('hashchange', handleHashChange);
+    syncFromHash(true);
+    const onHashChange = () => syncFromHash(false);
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
-  // Auto-close any open dropdown whenever the selected tool or page changes
+  // Clear output preview modal and scroll smoothly to top when result appears
+  useEffect(() => {
+    if (!processedResult) {
+      setOutputPreviewModal(null);
+      return;
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [processedResult]);
+
+  // Auto-close any open dropdown and reset scroll to top whenever the selected tool or page changes
   useEffect(() => {
     setOpenDropdown(null);
+    window.scrollTo(0, 0);
   }, [selectedTool, showLandingPage]);
 
   const filteredTools = tools.filter(tool => {
@@ -589,7 +535,7 @@ export default function App() {
       const makeFileName = (originalName: string, suffix: string): string => {
         const dotIndex = originalName.lastIndexOf('.');
         const base = dotIndex !== -1 ? originalName.substring(0, dotIndex) : originalName;
-        const ext  = dotIndex !== -1 ? originalName.substring(dotIndex)   : '.pdf';
+        const ext = dotIndex !== -1 ? originalName.substring(dotIndex) : '.pdf';
         return `${base}${suffix}${ext}`;
       };
 
@@ -600,8 +546,29 @@ export default function App() {
         return `${base}${newExt}`;
       };
 
+      // Silent backend availability check for server-processed tools
+      if (selectedTool.id !== 'compress') {
+        let status = await OmniPdfApi.checkBackendStatus();
+        if (status.busy) {
+          setQueueState({ inQueue: true, activeJobs: status.activeJobs });
+          const deadline = Date.now() + 45000;
+          while (status.busy && Date.now() < deadline) {
+            await new Promise((resolve) => setTimeout(resolve, 1500));
+            status = await OmniPdfApi.checkBackendStatus();
+            if (status.busy) {
+              setQueueState({ inQueue: true, activeJobs: status.activeJobs });
+            }
+          }
+          setQueueState({ inQueue: false, activeJobs: 0 });
+        }
+      }
+
       // ── MERGE ────────────────────────────────────────────────────────────────
       if (selectedTool.id === 'merge') {
+        if (files.length < 2) {
+          showToast('warning', 'Two Files Required', 'Please upload at least two PDF files to merge.');
+          throw new Error('At least two PDF files are required for merging.');
+        }
         const result = await OmniPdfApi.mergePdfs('', files);
         if (result.fileData) {
           setProcessedResult({
@@ -638,22 +605,40 @@ export default function App() {
         let totalOriginal = 0;
         let totalCompressed = 0;
 
-        for (const file of files) {
-          const result = await compressPdfInBrowser(
-            file,
-            options.targetSize ?? 500,
-            options.targetUnit || 'KB'
+        // Compress up to 3 PDFs concurrently in browser memory while preserving order
+        const BATCH_SIZE = 3;
+        for (let i = 0; i < files.length; i += BATCH_SIZE) {
+          const chunk = files.slice(i, i + BATCH_SIZE);
+          const chunkResults = await Promise.all(
+            chunk.map(async (file) => {
+              const perFileTargetKb =
+                options.compressMode === 'exact'
+                  ? options.targetSize ?? 200
+                  : Math.max(10, Math.round((file.size * ((options.compressionPercent ?? 50) / 100)) / 1024));
+              const perFileUnit = options.compressMode === 'exact' ? (options.targetUnit || 'KB') : 'KB';
+              const result = await compressPdfInBrowser(
+                file,
+                perFileTargetKb,
+                perFileUnit
+              );
+              const blob = new Blob([result.bytes as any], { type: 'application/pdf' });
+              return {
+                fileName: makeFileName(file.name, '_compressed'),
+                downloadUrl: URL.createObjectURL(blob),
+                originalSize: result.originalSize,
+                compressedSize: result.compressedSize,
+              };
+            })
           );
-          const blob = new Blob([result.bytes as any], { type: 'application/pdf' });
-          const downloadUrl = URL.createObjectURL(blob);
-          
-          compressedList.push({
-            fileName: makeFileName(file.name, '_compressed'),
-            downloadUrl: downloadUrl,
-          });
 
-          totalOriginal += result.originalSize;
-          totalCompressed += result.compressedSize;
+          for (const item of chunkResults) {
+            compressedList.push({
+              fileName: item.fileName,
+              downloadUrl: item.downloadUrl,
+            });
+            totalOriginal += item.originalSize;
+            totalCompressed += item.compressedSize;
+          }
         }
 
         const reductionPct = (((totalOriginal - totalCompressed) / totalOriginal) * 100).toFixed(1);
@@ -1059,7 +1044,7 @@ export default function App() {
         const summaries: string[] = [];
 
         for (const file of files) {
-          const result = await OmniPdfApi.summarizePdf('', file, options.geminiKey, options.summaryFormat);
+          const result = await OmniPdfApi.summarizePdf('', file, options.geminiKey, options.summaryFormat, options.geminiModel);
           summaries.push(`--- SUMMARY FOR ${file.name} ---\n${result.summary || ''}`);
           processedList.push({
             fileName: result.fileName || `summary_${file.name}.pdf`,
@@ -1095,7 +1080,7 @@ export default function App() {
         const summaries: string[] = [];
 
         for (const file of files) {
-          const result = await OmniPdfApi.ocrPdf('', file, options.geminiKey);
+          const result = await OmniPdfApi.ocrPdf('', file, options.geminiKey, options.geminiModel);
           summaries.push(`--- OCR TEXT FOR ${file.name} ---\n${result.summary || ''}`);
           processedList.push({
             fileName: result.fileName || `ocr_${file.name}`,
@@ -1145,7 +1130,7 @@ export default function App() {
       // ── GENERIC PYTHON RUNNER TOOLS ──────────────────────────────────────────
       else if (['word-to-pdf', 'powerpoint-to-pdf', 'excel-to-pdf', 'html-to-pdf', 'pdf-to-word', 'pdf-to-powerpoint', 'pdf-to-excel', 'pdf-to-pdfa', 'crop', 'pdf-forms', 'sign', 'redact'].includes(selectedTool.id)) {
         const endpoint = selectedTool.id;
-        
+
         // Map clean output suffixes and mime types
         const suffixMap: Record<string, { suffix: string, mime: string, action: string, msg: string }> = {
           'word-to-pdf': { suffix: '.pdf', mime: 'application/pdf', action: 'Download PDF', msg: 'Document converted to PDF successfully!' },
@@ -1222,7 +1207,7 @@ export default function App() {
   const renderSuccessBigPreview = (url: string, fileName: string) => {
     const dotIndex = fileName.lastIndexOf('.');
     const ext = dotIndex !== -1 ? fileName.substring(dotIndex + 1).toLowerCase() : '';
-    
+
     if (ext === 'pdf') {
       return (
         <iframe
@@ -1261,74 +1246,88 @@ export default function App() {
         {/* Navigation Bar */}
         <nav className="landing-nav">
           <div className="landing-nav-logo-wrapper" onClick={() => setShowLandingPage(true)}>
-            <svg className="logo-svg" width="32" height="32" viewBox="0 0 24 24" fill="none">
-              <defs>
-                <linearGradient id="logo-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="#10b981" />
-                  <stop offset="50%" stopColor="#3b82f6" />
-                  <stop offset="100%" stopColor="#8b5cf6" />
-                </linearGradient>
-              </defs>
-              <rect x="3" y="5" width="12" height="14" rx="2" fill="url(#logo-grad)" opacity="0.7" />
-              <rect x="9" y="3" width="12" height="14" rx="2" fill="url(#logo-grad)" />
-              <path d="M12 7h6M12 11h4M12 13h6" stroke="#ffffff" strokeWidth="1.5" strokeLinecap="round" />
-            </svg>
+            <img src="/logo.png" alt="OmniPDF" className="logo-svg" width="32" height="32" style={{ borderRadius: '8px' }} />
             <span className="logo-text">Omni<span>PDF</span></span>
           </div>
 
           <ul className="landing-nav-links">
             <li className="landing-nav-text-item">
-              <a 
-                href="#features" 
-                className="landing-nav-link" 
-                onClick={(e) => { 
-                  e.preventDefault(); 
-                  document.getElementById('features-section')?.scrollIntoView({ behavior: 'smooth' }); 
+              <a
+                href="#features"
+                className="landing-nav-link"
+                onClick={(e) => {
+                  e.preventDefault();
+                  document.getElementById('features-section')?.scrollIntoView({ behavior: 'smooth' });
                 }}
               >
                 Features
               </a>
             </li>
             <li className="landing-nav-text-item">
-              <a 
-                href="#how-it-works" 
-                className="landing-nav-link" 
-                onClick={(e) => { 
-                  e.preventDefault(); 
-                  document.getElementById('steps-section')?.scrollIntoView({ behavior: 'smooth' }); 
+              <a
+                href="#how-it-works"
+                className="landing-nav-link"
+                onClick={(e) => {
+                  e.preventDefault();
+                  document.getElementById('steps-section')?.scrollIntoView({ behavior: 'smooth' });
                 }}
               >
                 How It Works
               </a>
             </li>
             <li className="landing-nav-text-item">
-              <a 
-                href="#faq" 
-                className="landing-nav-link" 
-                onClick={(e) => { 
-                  e.preventDefault(); 
-                  document.getElementById('faq-section')?.scrollIntoView({ behavior: 'smooth' }); 
+              <a
+                href="#faq"
+                className="landing-nav-link"
+                onClick={(e) => {
+                  e.preventDefault();
+                  document.getElementById('faq-section')?.scrollIntoView({ behavior: 'smooth' });
                 }}
               >
                 FAQ
               </a>
             </li>
             <li className="landing-nav-text-item">
-              <a 
-                href="#privacy" 
-                className="landing-nav-link" 
-                onClick={(e) => { 
-                  e.preventDefault(); 
-                  setShowPrivacyModal(true); 
+              <a
+                href="#privacy"
+                className="landing-nav-link"
+                onClick={(e) => {
+                  e.preventDefault();
+                  setShowPrivacyModal(true);
                 }}
               >
                 Privacy Policy
               </a>
             </li>
+            <li className="landing-nav-text-item">
+              <a
+                href="https://github.com/Rupam852"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="fluent-icon-link"
+                aria-label="GitHub Profile"
+                title="GitHub Profile"
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z" />
+                </svg>
+              </a>
+            </li>
+            <li className="landing-nav-text-item">
+              <button
+                type="button"
+                className="fluent-theme-toggle"
+                onClick={toggleTheme}
+                aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
+              >
+                <span aria-hidden="true">{theme === 'dark' ? '☀️' : '🌙'}</span>
+                <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
+              </button>
+            </li>
           </ul>
 
-          <button 
-            className="landing-mobile-menu-btn" 
+          <button
+            className="landing-mobile-menu-btn"
             onClick={() => setIsLandingMobileMenuOpen(!isLandingMobileMenuOpen)}
             aria-label="Toggle Landing Navigation"
           >
@@ -1348,48 +1347,48 @@ export default function App() {
           <button className="landing-drawer-close" onClick={() => setIsLandingMobileMenuOpen(false)}>✕</button>
           <ul className="landing-drawer-links">
             <li>
-              <a 
-                href="#features" 
-                onClick={(e) => { 
-                  e.preventDefault(); 
+              <a
+                href="#features"
+                onClick={(e) => {
+                  e.preventDefault();
                   setIsLandingMobileMenuOpen(false);
-                  document.getElementById('features-section')?.scrollIntoView({ behavior: 'smooth' }); 
+                  document.getElementById('features-section')?.scrollIntoView({ behavior: 'smooth' });
                 }}
               >
                 Features
               </a>
             </li>
             <li>
-              <a 
-                href="#how-it-works" 
-                onClick={(e) => { 
-                  e.preventDefault(); 
+              <a
+                href="#how-it-works"
+                onClick={(e) => {
+                  e.preventDefault();
                   setIsLandingMobileMenuOpen(false);
-                  document.getElementById('steps-section')?.scrollIntoView({ behavior: 'smooth' }); 
+                  document.getElementById('steps-section')?.scrollIntoView({ behavior: 'smooth' });
                 }}
               >
                 How It Works
               </a>
             </li>
             <li>
-              <a 
-                href="#faq" 
-                onClick={(e) => { 
-                  e.preventDefault(); 
+              <a
+                href="#faq"
+                onClick={(e) => {
+                  e.preventDefault();
                   setIsLandingMobileMenuOpen(false);
-                  document.getElementById('faq-section')?.scrollIntoView({ behavior: 'smooth' }); 
+                  document.getElementById('faq-section')?.scrollIntoView({ behavior: 'smooth' });
                 }}
               >
                 FAQ
               </a>
             </li>
             <li>
-              <a 
-                href="#privacy" 
-                onClick={(e) => { 
-                  e.preventDefault(); 
+              <a
+                href="#privacy"
+                onClick={(e) => {
+                  e.preventDefault();
                   setIsLandingMobileMenuOpen(false);
-                  setShowPrivacyModal(true); 
+                  setShowPrivacyModal(true);
                 }}
               >
                 Privacy Policy
@@ -1400,10 +1399,6 @@ export default function App() {
 
         {/* Hero Section */}
         <main className="landing-hero">
-          <div className="landing-tagline animate-fade-in">
-            <span className="glow-dot"></span>
-            Decentralized & Premium Browser Utility Hub
-          </div>
           <h1 className="landing-title animate-fade-in delay-1">
             Modular PDF Sandbox. <span>100% Confidential.</span>
           </h1>
@@ -1412,14 +1407,14 @@ export default function App() {
           </p>
 
           <div className="landing-actions animate-fade-in delay-3">
-            <button 
-              className="shine-btn shine-btn-primary" 
+            <button
+              className="shine-btn shine-btn-primary"
               onClick={() => setShowLandingPage(false)}
             >
               Launch Web Workspace
             </button>
-            <a 
-              href="https://neo-files-transfer.pages.dev/download/fa1ff58a1e36" 
+            <a
+              href="https://neo-files-transfer.pages.dev/download/fa1ff58a1e36"
               className="shine-btn shine-btn-secondary"
             >
               Download Android APK
@@ -1429,11 +1424,42 @@ export default function App() {
 
         </main>
 
+        {/* Security & Features Spotlight */}
+        <section id="features-section" className="landing-features">
+          <div className="landing-feature-card">
+            <div className="landing-feature-icon" style={{ backgroundColor: 'rgba(16, 185, 129, 0.15)', color: '#10b981' }}>
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              </svg>
+            </div>
+            <h3 className="landing-feature-title">Absolute File Privacy</h3>
+            <p className="landing-feature-desc">All primary operations run inside your browser cache. Documents never touch cloud databases or remote servers unless explicitly required for AI.</p>
+          </div>
+          <div className="landing-feature-card">
+            <div className="landing-feature-icon" style={{ backgroundColor: 'rgba(59, 130, 246, 0.15)', color: '#3b82f6' }}>
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+              </svg>
+            </div>
+            <h3 className="landing-feature-title">High Speed Local Processing</h3>
+            <p className="landing-feature-desc">Compress document sizes by up to 90% in seconds without quality compromises, using hardware-accelerated local WebAssembly libraries.</p>
+          </div>
+          <div className="landing-feature-card">
+            <div className="landing-feature-icon" style={{ backgroundColor: 'rgba(139, 92, 246, 0.15)', color: '#8b5cf6' }}>
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+              </svg>
+            </div>
+            <h3 className="landing-feature-title">Integrated AI Engines</h3>
+            <p className="landing-feature-desc">Transcribe pages via OCR or query deep content hierarchies with semantic summaries using your own local Gemini API developer keys.</p>
+          </div>
+        </section>
+
         {/* Dynamic Category Switcher */}
         <section className="landing-directory-section animate-fade-in delay-4">
           <h2 className="landing-section-title">Explore the OmniPDF Suite</h2>
           <p className="landing-section-subtitle">Select any specialized tool to launch directly into the workspace.</p>
-          
+
           <div className="landing-category-tabs">
             {[
               { id: 'all', label: 'All Tools' },
@@ -1469,8 +1495,8 @@ export default function App() {
               }
               return true;
             }).map((tool) => (
-              <div 
-                key={tool.id} 
+              <div
+                key={tool.id}
                 className="landing-tool-card"
                 onClick={() => {
                   setSelectedTool(tool);
@@ -1478,7 +1504,7 @@ export default function App() {
                   setProcessedResult(null);
                 }}
               >
-                <div 
+                <div
                   className="landing-tool-icon-wrapper"
                   style={{ backgroundColor: `${tool.iconColor}15`, color: tool.iconColor }}
                 >
@@ -1518,37 +1544,6 @@ export default function App() {
           </div>
         </section>
 
-        {/* Security & Features Spotlight */}
-        <section id="features-section" className="landing-features">
-          <div className="landing-feature-card">
-            <div className="landing-feature-icon" style={{ backgroundColor: 'rgba(16, 185, 129, 0.15)', color: '#10b981' }}>
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-              </svg>
-            </div>
-            <h3 className="landing-feature-title">Absolute File Privacy</h3>
-            <p className="landing-feature-desc">All primary operations run inside your browser cache. Documents never touch cloud databases or remote servers unless explicitly required for AI.</p>
-          </div>
-          <div className="landing-feature-card">
-            <div className="landing-feature-icon" style={{ backgroundColor: 'rgba(59, 130, 246, 0.15)', color: '#3b82f6' }}>
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
-              </svg>
-            </div>
-            <h3 className="landing-feature-title">High Speed Local Processing</h3>
-            <p className="landing-feature-desc">Compress document sizes by up to 90% in seconds without quality compromises, using hardware-accelerated local WebAssembly libraries.</p>
-          </div>
-          <div className="landing-feature-card">
-            <div className="landing-feature-icon" style={{ backgroundColor: 'rgba(139, 92, 246, 0.15)', color: '#8b5cf6' }}>
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
-              </svg>
-            </div>
-            <h3 className="landing-feature-title">Integrated AI Engines</h3>
-            <p className="landing-feature-desc">Transcribe pages via OCR or query deep content hierarchies with semantic summaries using your own local Gemini API developer keys.</p>
-          </div>
-        </section>
-
         {/* Mobile Promo Card */}
         <section className="landing-mobile-promo">
           <div className="mobile-promo-card">
@@ -1556,8 +1551,8 @@ export default function App() {
               <span className="promo-badge">NEW RELEASE</span>
               <h3 className="promo-title">OmniPDF Mobile Client is Here</h3>
               <p className="promo-desc" style={{ maxWidth: '600px' }}>Take the entire PDF modular workspace with you on your Android device. Offline validations, password check protection, and compression on the go.</p>
-              <a 
-                href="https://neo-files-transfer.pages.dev/download/fa1ff58a1e36" 
+              <a
+                href="https://neo-files-transfer.pages.dev/download/fa1ff58a1e36"
                 className="shine-btn shine-btn-primary"
                 style={{ alignSelf: 'center', marginTop: '12px' }}
               >
@@ -1571,7 +1566,7 @@ export default function App() {
         <section id="faq-section" className="landing-faq-section">
           <h2 className="landing-section-title">Frequently Asked Questions</h2>
           <p className="landing-section-subtitle">Common queries regarding OmniPDF's architecture and security.</p>
-          
+
           <div className="faq-accordion-container">
             {[
               {
@@ -1594,7 +1589,7 @@ export default function App() {
               const isOpen = openFaqIndex === index;
               return (
                 <div key={index} className={`faq-item ${isOpen ? 'open' : ''}`}>
-                  <button 
+                  <button
                     className="faq-question-btn"
                     onClick={() => setOpenFaqIndex(isOpen ? null : index)}
                   >
@@ -1617,8 +1612,27 @@ export default function App() {
               <p>The privacy-first PDF utility hub for developers and professionals.</p>
             </div>
             <div className="footer-col-links">
+              <h4>Legal</h4>
+              <div className="footer-legal-links">
+                <button
+                  type="button"
+                  className="footer-legal-btn"
+                  onClick={() => setShowPrivacyModal(true)}
+                >
+                  Privacy Policy
+                </button>
+                <button
+                  type="button"
+                  className="footer-legal-btn"
+                  onClick={() => setShowTermsModal(true)}
+                >
+                  Terms &amp; Conditions
+                </button>
+              </div>
+            </div>
+            <div className="footer-col-links">
               <h4>Support Contact</h4>
-              <p>Email: <a href="mailto:omnipdfadminsupport@gmail.com">omnipdfadminsupport@gmail.com</a></p>
+              <p>Email: <a href="mailto:rupambairagya08@gmail.com">rupambairagya08@gmail.com</a></p>
             </div>
           </div>
           <div className="footer-bottom">
@@ -1636,13 +1650,13 @@ export default function App() {
               <div className="privacy-modal-body">
                 <p><strong>Last Updated: June 2026</strong></p>
                 <p>At OmniPDF, privacy is our top priority. We believe that your documents should remain entirely yours. Here is how we ensure your data safety:</p>
-                
+
                 <h4>1. Direct Browser Processing</h4>
                 <p>Tools like PDF Compression, watermarking, and minor rendering are processed directly in your local web browser using webassembly/javascript. Your files never touch a server.</p>
-                
+
                 <h4>2. Encrypted Server Pipelines</h4>
                 <p>For operations requiring cloud helpers (e.g. OCR and AI summarization), your files are uploaded via highly secure SSL/TLS channels, processed in isolated temporary memory, and instantly deleted from disk upon operation success.</p>
-                
+
                 <h4>3. Zero Retention & Tracking</h4>
                 <p>We do not store, keep, track, or share your documents under any circumstances. Once you close your browser tab or complete download, the file cache is purged.</p>
 
@@ -1651,6 +1665,36 @@ export default function App() {
               </div>
               <div className="privacy-modal-footer">
                 <button className="shine-btn shine-btn-primary" style={{ padding: '10px 24px', fontSize: '14px' }} onClick={() => setShowPrivacyModal(false)}>I Understand</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {showTermsModal && (
+          <div className="privacy-modal-overlay" onClick={() => setShowTermsModal(false)}>
+            <div className="privacy-modal-content" onClick={(e) => e.stopPropagation()}>
+              <div className="privacy-modal-header">
+                <h3>OmniPDF Terms &amp; Conditions</h3>
+                <button className="close-modal-btn" onClick={() => setShowTermsModal(false)} aria-label="Close Terms">&times;</button>
+              </div>
+              <div className="privacy-modal-body">
+                <p><strong>Last Updated: December 2026</strong></p>
+                <p>By accessing or using OmniPDF, you agree to the following terms:</p>
+
+                <h4>1. Acceptable Use</h4>
+                <p>OmniPDF provides free PDF utilities for lawful personal, educational, and professional use. You are solely responsible for the documents you process and must hold the rights to edit or convert them.</p>
+
+                <h4>2. Local &amp; Temporary Processing</h4>
+                <p>Most tools execute directly in your browser. For server-assisted tools (such as Office conversions, OCR, or AI Summarization), files are processed transiently and automatically purged without retention.</p>
+
+                <h4>3. AI &amp; Third-Party Keys</h4>
+                <p>When using AI features with your own Google Gemini API key, usage is governed by Google&apos;s API terms and quotas. OmniPDF does not store or transmit your API key to third parties.</p>
+
+                <h4>4. Disclaimer</h4>
+                <p>OmniPDF is provided &ldquo;as is&rdquo; without warranties of any kind. Always keep a backup of important original documents before processing.</p>
+              </div>
+              <div className="privacy-modal-footer">
+                <button className="shine-btn shine-btn-primary" style={{ padding: '10px 24px', fontSize: '14px' }} onClick={() => setShowTermsModal(false)}>I Agree</button>
               </div>
             </div>
           </div>
@@ -1665,24 +1709,13 @@ export default function App() {
       {selectedTool ? (
         <header className="app-header dashboard-header">
           <div className="header-left">
-            <a 
-              href="#" 
-              onClick={(e) => { e.preventDefault(); setShowLandingPage(true); setSelectedTool(null); setProcessedResult(null); }} 
+            <a
+              href="#"
+              onClick={(e) => { e.preventDefault(); setShowLandingPage(true); setSelectedTool(null); setProcessedResult(null); }}
               className="logo-link"
             >
               <div className="landing-nav-logo-wrapper">
-                <svg className="logo-svg" width="28" height="28" viewBox="0 0 24 24" fill="none">
-                  <defs>
-                    <linearGradient id="logo-grad-header" x1="0%" y1="0%" x2="100%" y2="100%">
-                      <stop offset="0%" stopColor="#10b981" />
-                      <stop offset="50%" stopColor="#3b82f6" />
-                      <stop offset="100%" stopColor="#8b5cf6" />
-                    </linearGradient>
-                  </defs>
-                  <rect x="3" y="5" width="12" height="14" rx="2" fill="url(#logo-grad-header)" opacity="0.7" />
-                  <rect x="9" y="3" width="12" height="14" rx="2" fill="url(#logo-grad-header)" />
-                  <path d="M12 7h6M12 11h4M12 13h6" stroke="#ffffff" strokeWidth="1.5" strokeLinecap="round" />
-                </svg>
+                <img src="/logo.png" alt="OmniPDF" className="logo-svg" width="28" height="28" style={{ borderRadius: '7px' }} />
                 <span className="logo-text">Omni<span>PDF</span></span>
               </div>
             </a>
@@ -1691,17 +1724,20 @@ export default function App() {
               {selectedTool.name}
             </span>
           </div>
-          
+
           <div className="header-actions">
-            <div className="custom-switch-dropdown-wrapper">
-              <button 
+            <div
+              className="custom-switch-dropdown-wrapper"
+              onMouseLeave={() => setIsSwitchDropdownOpen(false)}
+            >
+              <button
                 className="custom-switch-trigger"
                 onClick={() => setIsSwitchDropdownOpen(!isSwitchDropdownOpen)}
               >
                 <span>{selectedTool.name}</span>
                 <span className={`custom-switch-arrow ${isSwitchDropdownOpen ? 'open' : ''}`}>▼</span>
               </button>
-              
+
               {isSwitchDropdownOpen && (
                 <>
                   <div className="custom-switch-overlay" onClick={() => setIsSwitchDropdownOpen(false)} />
@@ -1724,311 +1760,356 @@ export default function App() {
               )}
             </div>
 
-            <button 
-              onClick={() => { setSelectedTool(null); setProcessedResult(null); }} 
+            <button
+              onClick={() => { setSelectedTool(null); setProcessedResult(null); }}
               className="header-back-btn"
             >
               Tools Dashboard
+            </button>
+            <a
+              href="https://github.com/Rupam852"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="fluent-icon-link"
+              aria-label="GitHub Profile"
+              title="GitHub Profile"
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z" />
+              </svg>
+            </a>
+            <button
+              type="button"
+              className="fluent-theme-toggle"
+              onClick={toggleTheme}
+              aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
+            >
+              <span aria-hidden="true">{theme === 'dark' ? '☀️' : '🌙'}</span>
             </button>
           </div>
         </header>
       ) : (
         <header className="app-header">
-        <a 
-          href="#" 
-          onClick={(e) => { e.preventDefault(); setShowLandingPage(true); setSelectedTool(null); setActiveTab('All'); setProcessedResult(null); }} 
-          className="logo"
-        >
-          <span className="logo-title">Omni<span className="logo-accent">PDF</span></span>
-        </a>
-        <ul className="nav-links">
-          <li>
-            <a 
-              href="#" 
-              onClick={(e) => { e.preventDefault(); setShowLandingPage(true); setSelectedTool(null); setProcessedResult(null); }} 
-              className="nav-link"
-            >
-              HOME
-            </a>
-          </li>
-          <li>
-            <a 
-              href="#" 
-              onClick={(e) => { e.preventDefault(); setSelectedTool(tools.find(t => t.id === 'merge') || null); setProcessedResult(null); }} 
-              className="nav-link nav-tool-link"
-            >
-              MERGE PDF
-            </a>
-          </li>
-          <li>
-            <a 
-              href="#" 
-              onClick={(e) => { e.preventDefault(); setSelectedTool(tools.find(t => t.id === 'split') || null); setProcessedResult(null); }} 
-              className="nav-link nav-tool-link"
-            >
-              SPLIT PDF
-            </a>
-          </li>
-          <li>
-            <a 
-              href="#" 
-              onClick={(e) => { e.preventDefault(); setSelectedTool(tools.find(t => t.id === 'compress') || null); setProcessedResult(null); }} 
-              className="nav-link nav-tool-link"
-            >
-              COMPRESS PDF
-            </a>
-          </li>
-          
-          {/* CONVERT PDF Dropdown */}
-          <li 
-            className="nav-item-dropdown normal-dropdown-container"
-            onMouseEnter={() => setOpenDropdown('convert')}
-            onMouseLeave={() => setOpenDropdown(null)}
+          <a
+            href="#"
+            onClick={(e) => { e.preventDefault(); setShowLandingPage(true); setSelectedTool(null); setActiveTab('All'); setProcessedResult(null); }}
+            className="logo"
           >
-            <a 
-              href="#" 
-              onClick={(e) => { e.preventDefault(); setSelectedTool(null); setActiveTab('Convert to PDF'); setProcessedResult(null); }} 
-              className="nav-link"
+            <img src="/logo.png" alt="OmniPDF" className="logo-svg" width="28" height="28" style={{ borderRadius: '7px' }} />
+            <span className="logo-title">Omni<span className="logo-accent">PDF</span></span>
+          </a>
+          <ul className="nav-links">
+            <li>
+              <a
+                href="#"
+                onClick={(e) => { e.preventDefault(); setShowLandingPage(true); setSelectedTool(null); setProcessedResult(null); }}
+                className="nav-link"
+              >
+                HOME
+              </a>
+            </li>
+            <li>
+              <a
+                href="#"
+                onClick={(e) => { e.preventDefault(); setSelectedTool(tools.find(t => t.id === 'merge') || null); setProcessedResult(null); }}
+                className="nav-link nav-tool-link"
+              >
+                MERGE PDF
+              </a>
+            </li>
+            <li>
+              <a
+                href="#"
+                onClick={(e) => { e.preventDefault(); setSelectedTool(tools.find(t => t.id === 'split') || null); setProcessedResult(null); }}
+                className="nav-link nav-tool-link"
+              >
+                SPLIT PDF
+              </a>
+            </li>
+            <li>
+              <a
+                href="#"
+                onClick={(e) => { e.preventDefault(); setSelectedTool(tools.find(t => t.id === 'compress') || null); setProcessedResult(null); }}
+                className="nav-link nav-tool-link"
+              >
+                COMPRESS PDF
+              </a>
+            </li>
+
+            {/* CONVERT PDF Dropdown */}
+            <li
+              className="nav-item-dropdown normal-dropdown-container"
+              onMouseEnter={() => setOpenDropdown('convert')}
+              onMouseLeave={() => setOpenDropdown(null)}
             >
-              CONVERT PDF <span className={`dropdown-indicator ${openDropdown === 'convert' ? 'open' : ''}`}>▼</span>
-            </a>
-            
-            <div className={`normal-dropdown ${openDropdown === 'convert' ? 'dropdown-open' : ''}`}>
-              <div className="normal-dropdown-grid">
-                <div className="dropdown-col">
-                  <div className="dropdown-col-title">Convert to PDF</div>
-                  <ul className="dropdown-links-list">
-                    {tools.filter(t => t.category === 'convert_to').map(tool => (
-                      <li key={tool.id}>
-                        <a 
-                          href="#" 
-                          onClick={(e) => { e.preventDefault(); setSelectedTool(tool); setProcessedResult(null); setShowLandingPage(false); closeDropdowns(); }}
-                          className="dropdown-item-link"
-                        >
-                          <span className="dropdown-icon" style={{ color: tool.iconColor }}>
-                            {tool.iconPath}
-                          </span>
-                          {tool.name}
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-                
-                <div className="dropdown-col">
-                  <div className="dropdown-col-title">Convert from PDF</div>
-                  <ul className="dropdown-links-list">
-                    {tools.filter(t => t.category === 'convert_from').map(tool => (
-                      <li key={tool.id}>
-                        <a 
-                          href="#" 
-                          onClick={(e) => { e.preventDefault(); setSelectedTool(tool); setProcessedResult(null); setShowLandingPage(false); closeDropdowns(); }}
-                          className="dropdown-item-link"
-                        >
-                          <span className="dropdown-icon" style={{ color: tool.iconColor }}>
-                            {tool.iconPath}
-                          </span>
-                          {tool.name}
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
+              <a
+                href="#"
+                onClick={(e) => { e.preventDefault(); setSelectedTool(null); setActiveTab('Convert to PDF'); setProcessedResult(null); }}
+                className="nav-link"
+              >
+                CONVERT PDF <span className={`dropdown-indicator ${openDropdown === 'convert' ? 'open' : ''}`}>▼</span>
+              </a>
+
+              <div className={`normal-dropdown ${openDropdown === 'convert' ? 'dropdown-open' : ''}`}>
+                <div className="normal-dropdown-grid">
+                  <div className="dropdown-col">
+                    <div className="dropdown-col-title">Convert to PDF</div>
+                    <ul className="dropdown-links-list">
+                      {tools.filter(t => t.category === 'convert_to').map(tool => (
+                        <li key={tool.id}>
+                          <a
+                            href="#"
+                            onClick={(e) => { e.preventDefault(); setSelectedTool(tool); setProcessedResult(null); setShowLandingPage(false); closeDropdowns(); }}
+                            className="dropdown-item-link"
+                          >
+                            <span className="dropdown-icon" style={{ color: tool.iconColor }}>
+                              {tool.iconPath}
+                            </span>
+                            {tool.name}
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <div className="dropdown-col">
+                    <div className="dropdown-col-title">Convert from PDF</div>
+                    <ul className="dropdown-links-list">
+                      {tools.filter(t => t.category === 'convert_from').map(tool => (
+                        <li key={tool.id}>
+                          <a
+                            href="#"
+                            onClick={(e) => { e.preventDefault(); setSelectedTool(tool); setProcessedResult(null); setShowLandingPage(false); closeDropdowns(); }}
+                            className="dropdown-item-link"
+                          >
+                            <span className="dropdown-icon" style={{ color: tool.iconColor }}>
+                              {tool.iconPath}
+                            </span>
+                            {tool.name}
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 </div>
               </div>
-            </div>
-          </li>
-          
-          {/* ALL PDF TOOLS Megamenu */}
-          <li 
-            className="nav-item-dropdown mega-dropdown-container"
-            onMouseEnter={() => setOpenDropdown('alltools')}
-            onMouseLeave={() => setOpenDropdown(null)}
-          >
-            <a 
-              href="#" 
-              onClick={(e) => { e.preventDefault(); setSelectedTool(null); setActiveTab('All'); setProcessedResult(null); }} 
-              className="nav-link"
+            </li>
+
+            {/* ALL PDF TOOLS Megamenu */}
+            <li
+              className="nav-item-dropdown mega-dropdown-container"
+              onMouseEnter={() => setOpenDropdown('alltools')}
+              onMouseLeave={() => setOpenDropdown(null)}
             >
-              ALL PDF TOOLS <span className={`dropdown-indicator ${openDropdown === 'alltools' ? 'open' : ''}`}>▼</span>
-            </a>
-            
-            <div className={`mega-dropdown ${openDropdown === 'alltools' ? 'dropdown-open' : ''}`}>
-              <div className="mega-dropdown-grid">
-                {/* Organize Column */}
-                <div className="dropdown-col">
-                  <div className="dropdown-col-title">Organize PDF</div>
-                  <ul className="dropdown-links-list">
-                    {tools.filter(t => t.category === 'organize').map(tool => (
-                      <li key={tool.id}>
-                        <a 
-                          href="#" 
-                          onClick={(e) => { e.preventDefault(); setSelectedTool(tool); setProcessedResult(null); setShowLandingPage(false); }}
-                          className="dropdown-item-link"
-                        >
-                          <span className="dropdown-icon" style={{ color: tool.iconColor }}>
-                            {tool.iconPath}
-                          </span>
-                          {tool.name}
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+              <a
+                href="#"
+                onClick={(e) => { e.preventDefault(); setSelectedTool(null); setActiveTab('All'); setProcessedResult(null); }}
+                className="nav-link"
+              >
+                ALL PDF TOOLS <span className={`dropdown-indicator ${openDropdown === 'alltools' ? 'open' : ''}`}>▼</span>
+              </a>
 
-                {/* Optimize Column */}
-                <div className="dropdown-col">
-                  <div className="dropdown-col-title">Optimize PDF</div>
-                  <ul className="dropdown-links-list">
-                    {tools.filter(t => t.category === 'optimize').map(tool => (
-                      <li key={tool.id}>
-                        <a 
-                          href="#" 
-                          onClick={(e) => { e.preventDefault(); setSelectedTool(tool); setProcessedResult(null); setShowLandingPage(false); }}
-                          className="dropdown-item-link"
-                        >
-                          <span className="dropdown-icon" style={{ color: tool.iconColor }}>
-                            {tool.iconPath}
-                          </span>
-                          {tool.name}
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+              <div className={`mega-dropdown ${openDropdown === 'alltools' ? 'dropdown-open' : ''}`}>
+                <div className="mega-dropdown-grid">
+                  {/* Organize Column */}
+                  <div className="dropdown-col">
+                    <div className="dropdown-col-title">Organize PDF</div>
+                    <ul className="dropdown-links-list">
+                      {tools.filter(t => t.category === 'organize').map(tool => (
+                        <li key={tool.id}>
+                          <a
+                            href="#"
+                            onClick={(e) => { e.preventDefault(); setSelectedTool(tool); setProcessedResult(null); setShowLandingPage(false); }}
+                            className="dropdown-item-link"
+                          >
+                            <span className="dropdown-icon" style={{ color: tool.iconColor }}>
+                              {tool.iconPath}
+                            </span>
+                            {tool.name}
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
 
-                {/* Convert To Column */}
-                <div className="dropdown-col">
-                  <div className="dropdown-col-title">Convert to PDF</div>
-                  <ul className="dropdown-links-list">
-                    {tools.filter(t => t.category === 'convert_to').map(tool => (
-                      <li key={tool.id}>
-                        <a 
-                          href="#" 
-                          onClick={(e) => { e.preventDefault(); setSelectedTool(tool); setProcessedResult(null); setShowLandingPage(false); }}
-                          className="dropdown-item-link"
-                        >
-                          <span className="dropdown-icon" style={{ color: tool.iconColor }}>
-                            {tool.iconPath}
-                          </span>
-                          {tool.name}
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+                  {/* Optimize Column */}
+                  <div className="dropdown-col">
+                    <div className="dropdown-col-title">Optimize PDF</div>
+                    <ul className="dropdown-links-list">
+                      {tools.filter(t => t.category === 'optimize').map(tool => (
+                        <li key={tool.id}>
+                          <a
+                            href="#"
+                            onClick={(e) => { e.preventDefault(); setSelectedTool(tool); setProcessedResult(null); setShowLandingPage(false); }}
+                            className="dropdown-item-link"
+                          >
+                            <span className="dropdown-icon" style={{ color: tool.iconColor }}>
+                              {tool.iconPath}
+                            </span>
+                            {tool.name}
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
 
-                {/* Convert From Column */}
-                <div className="dropdown-col">
-                  <div className="dropdown-col-title">Convert from PDF</div>
-                  <ul className="dropdown-links-list">
-                    {tools.filter(t => t.category === 'convert_from').map(tool => (
-                      <li key={tool.id}>
-                        <a 
-                          href="#" 
-                          onClick={(e) => { e.preventDefault(); setSelectedTool(tool); setProcessedResult(null); setShowLandingPage(false); }}
-                          className="dropdown-item-link"
-                        >
-                          <span className="dropdown-icon" style={{ color: tool.iconColor }}>
-                            {tool.iconPath}
-                          </span>
-                          {tool.name}
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+                  {/* Convert To Column */}
+                  <div className="dropdown-col">
+                    <div className="dropdown-col-title">Convert to PDF</div>
+                    <ul className="dropdown-links-list">
+                      {tools.filter(t => t.category === 'convert_to').map(tool => (
+                        <li key={tool.id}>
+                          <a
+                            href="#"
+                            onClick={(e) => { e.preventDefault(); setSelectedTool(tool); setProcessedResult(null); setShowLandingPage(false); }}
+                            className="dropdown-item-link"
+                          >
+                            <span className="dropdown-icon" style={{ color: tool.iconColor }}>
+                              {tool.iconPath}
+                            </span>
+                            {tool.name}
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
 
-                {/* Edit Column */}
-                <div className="dropdown-col">
-                  <div className="dropdown-col-title">Edit PDF</div>
-                  <ul className="dropdown-links-list">
-                    {tools.filter(t => t.category === 'edit').map(tool => (
-                      <li key={tool.id}>
-                        <a 
-                          href="#" 
-                          onClick={(e) => { e.preventDefault(); setSelectedTool(tool); setProcessedResult(null); setShowLandingPage(false); }}
-                          className="dropdown-item-link"
-                        >
-                          <span className="dropdown-icon" style={{ color: tool.iconColor }}>
-                            {tool.iconPath}
-                          </span>
-                          {tool.name}
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+                  {/* Convert From Column */}
+                  <div className="dropdown-col">
+                    <div className="dropdown-col-title">Convert from PDF</div>
+                    <ul className="dropdown-links-list">
+                      {tools.filter(t => t.category === 'convert_from').map(tool => (
+                        <li key={tool.id}>
+                          <a
+                            href="#"
+                            onClick={(e) => { e.preventDefault(); setSelectedTool(tool); setProcessedResult(null); setShowLandingPage(false); }}
+                            className="dropdown-item-link"
+                          >
+                            <span className="dropdown-icon" style={{ color: tool.iconColor }}>
+                              {tool.iconPath}
+                            </span>
+                            {tool.name}
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
 
-                {/* Security Column */}
-                <div className="dropdown-col">
-                  <div className="dropdown-col-title">PDF Security</div>
-                  <ul className="dropdown-links-list">
-                    {tools.filter(t => t.category === 'security').map(tool => (
-                      <li key={tool.id}>
-                        <a 
-                          href="#" 
-                          onClick={(e) => { e.preventDefault(); setSelectedTool(tool); setProcessedResult(null); setShowLandingPage(false); }}
-                          className="dropdown-item-link"
-                        >
-                          <span className="dropdown-icon" style={{ color: tool.iconColor }}>
-                            {tool.iconPath}
-                          </span>
-                          {tool.name}
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+                  {/* Edit Column */}
+                  <div className="dropdown-col">
+                    <div className="dropdown-col-title">Edit PDF</div>
+                    <ul className="dropdown-links-list">
+                      {tools.filter(t => t.category === 'edit').map(tool => (
+                        <li key={tool.id}>
+                          <a
+                            href="#"
+                            onClick={(e) => { e.preventDefault(); setSelectedTool(tool); setProcessedResult(null); setShowLandingPage(false); }}
+                            className="dropdown-item-link"
+                          >
+                            <span className="dropdown-icon" style={{ color: tool.iconColor }}>
+                              {tool.iconPath}
+                            </span>
+                            {tool.name}
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
 
-                {/* Intelligence Column */}
-                <div className="dropdown-col">
-                  <div className="dropdown-col-title">PDF Intelligence</div>
-                  <ul className="dropdown-links-list">
-                    {tools.filter(t => t.category === 'intelligence').map(tool => (
-                      <li key={tool.id}>
-                        <a 
-                          href="#" 
-                          onClick={(e) => { e.preventDefault(); setSelectedTool(tool); setProcessedResult(null); setShowLandingPage(false); }}
-                          className="dropdown-item-link"
-                        >
-                          <span className="dropdown-icon" style={{ color: tool.iconColor }}>
-                            {tool.iconPath}
-                          </span>
-                          {tool.name}
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
+                  {/* Security Column */}
+                  <div className="dropdown-col">
+                    <div className="dropdown-col-title">PDF Security</div>
+                    <ul className="dropdown-links-list">
+                      {tools.filter(t => t.category === 'security').map(tool => (
+                        <li key={tool.id}>
+                          <a
+                            href="#"
+                            onClick={(e) => { e.preventDefault(); setSelectedTool(tool); setProcessedResult(null); setShowLandingPage(false); }}
+                            className="dropdown-item-link"
+                          >
+                            <span className="dropdown-icon" style={{ color: tool.iconColor }}>
+                              {tool.iconPath}
+                            </span>
+                            {tool.name}
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  {/* Intelligence Column */}
+                  <div className="dropdown-col">
+                    <div className="dropdown-col-title">PDF Intelligence</div>
+                    <ul className="dropdown-links-list">
+                      {tools.filter(t => t.category === 'intelligence').map(tool => (
+                        <li key={tool.id}>
+                          <a
+                            href="#"
+                            onClick={(e) => { e.preventDefault(); setSelectedTool(tool); setProcessedResult(null); setShowLandingPage(false); }}
+                            className="dropdown-item-link"
+                          >
+                            <span className="dropdown-icon" style={{ color: tool.iconColor }}>
+                              {tool.iconPath}
+                            </span>
+                            {tool.name}
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 </div>
               </div>
-            </div>
-          </li>
-          
-          {/* DOWNLOAD APP Link */}
-          <li>
-            <a 
-              href="https://neo-files-transfer.pages.dev/download/fa1ff58a1e36" 
-              className="nav-link android-download-link"
-              style={{ color: '#10b981', fontWeight: 'bold' }}
-            >
-              DOWNLOAD APP
-            </a>
-          </li>
-        </ul>
+            </li>
 
-        {/* Mobile Toggle Button */}
-        <button 
-          className="mobile-menu-toggle" 
-          onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-          aria-label="Toggle Navigation"
-        >
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-            <line x1="3" y1="12" x2="21" y2="12"></line>
-            <line x1="3" y1="6" x2="21" y2="6"></line>
-            <line x1="3" y1="18" x2="21" y2="18"></line>
-          </svg>
-        </button>
-      </header>
+            {/* DOWNLOAD APP Link */}
+            <li>
+              <a
+                href="https://neo-files-transfer.pages.dev/download/fa1ff58a1e36"
+                className="nav-link android-download-link"
+                style={{ color: '#10b981', fontWeight: 'bold' }}
+              >
+                DOWNLOAD APP
+              </a>
+            </li>
+            <li>
+              <a
+                href="https://github.com/Rupam852"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="fluent-icon-link"
+                aria-label="GitHub Profile"
+                title="GitHub Profile"
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z" />
+                </svg>
+              </a>
+            </li>
+            <li>
+              <button
+                type="button"
+                className="fluent-theme-toggle"
+                onClick={toggleTheme}
+                aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
+              >
+                <span aria-hidden="true">{theme === 'dark' ? '☀️' : '🌙'}</span>
+              </button>
+            </li>
+          </ul>
+
+          {/* Mobile Toggle Button */}
+          <button
+            className="mobile-menu-toggle"
+            onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+            aria-label="Toggle Navigation"
+          >
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+              <line x1="3" y1="12" x2="21" y2="12"></line>
+              <line x1="3" y1="6" x2="21" y2="6"></line>
+              <line x1="3" y1="18" x2="21" y2="18"></line>
+            </svg>
+          </button>
+        </header>
       )}
 
       {/* Mobile Drawer Overlay */}
@@ -2050,36 +2131,36 @@ export default function App() {
         <div className="mobile-drawer-content">
           <ul className="mobile-nav-links">
             <li>
-              <a 
-                href="#" 
-                onClick={(e) => { e.preventDefault(); setShowLandingPage(true); setSelectedTool(null); setProcessedResult(null); setIsMobileMenuOpen(false); }} 
+              <a
+                href="#"
+                onClick={(e) => { e.preventDefault(); setShowLandingPage(true); setSelectedTool(null); setProcessedResult(null); setIsMobileMenuOpen(false); }}
                 className="mobile-nav-link"
               >
                 HOME
               </a>
             </li>
             <li>
-              <a 
-                href="#" 
-                onClick={(e) => { e.preventDefault(); setSelectedTool(tools.find(t => t.id === 'merge') || null); setProcessedResult(null); setIsMobileMenuOpen(false); }} 
+              <a
+                href="#"
+                onClick={(e) => { e.preventDefault(); setSelectedTool(tools.find(t => t.id === 'merge') || null); setProcessedResult(null); setIsMobileMenuOpen(false); }}
                 className="mobile-nav-link"
               >
                 MERGE PDF
               </a>
             </li>
             <li>
-              <a 
-                href="#" 
-                onClick={(e) => { e.preventDefault(); setSelectedTool(tools.find(t => t.id === 'split') || null); setProcessedResult(null); setIsMobileMenuOpen(false); }} 
+              <a
+                href="#"
+                onClick={(e) => { e.preventDefault(); setSelectedTool(tools.find(t => t.id === 'split') || null); setProcessedResult(null); setIsMobileMenuOpen(false); }}
                 className="mobile-nav-link"
               >
                 SPLIT PDF
               </a>
             </li>
             <li>
-              <a 
-                href="#" 
-                onClick={(e) => { e.preventDefault(); setSelectedTool(tools.find(t => t.id === 'compress') || null); setProcessedResult(null); setIsMobileMenuOpen(false); }} 
+              <a
+                href="#"
+                onClick={(e) => { e.preventDefault(); setSelectedTool(tools.find(t => t.id === 'compress') || null); setProcessedResult(null); setIsMobileMenuOpen(false); }}
                 className="mobile-nav-link"
               >
                 COMPRESS PDF
@@ -2087,15 +2168,15 @@ export default function App() {
             </li>
 
             <li className="mobile-nav-divider"></li>
-            
+
             {/* CONVERT PDF SECTION */}
             <li className="mobile-nav-section">
               <div className="mobile-nav-section-title">CONVERT TO PDF</div>
               <ul className="mobile-sublinks">
                 {tools.filter(t => t.category === 'convert_to').map(tool => (
                   <li key={tool.id}>
-                    <a 
-                      href="#" 
+                    <a
+                      href="#"
                       onClick={(e) => { e.preventDefault(); setSelectedTool(tool); setProcessedResult(null); setIsMobileMenuOpen(false); }}
                       className="mobile-sublink-item"
                     >
@@ -2112,8 +2193,8 @@ export default function App() {
               <ul className="mobile-sublinks">
                 {tools.filter(t => t.category === 'convert_from').map(tool => (
                   <li key={tool.id}>
-                    <a 
-                      href="#" 
+                    <a
+                      href="#"
                       onClick={(e) => { e.preventDefault(); setSelectedTool(tool); setProcessedResult(null); setIsMobileMenuOpen(false); }}
                       className="mobile-sublink-item"
                     >
@@ -2133,8 +2214,8 @@ export default function App() {
               <ul className="mobile-sublinks">
                 {tools.filter(t => ['organize', 'edit'].includes(t.category) && t.id !== 'merge' && t.id !== 'split').map(tool => (
                   <li key={tool.id}>
-                    <a 
-                      href="#" 
+                    <a
+                      href="#"
                       onClick={(e) => { e.preventDefault(); setSelectedTool(tool); setProcessedResult(null); setIsMobileMenuOpen(false); }}
                       className="mobile-sublink-item"
                     >
@@ -2151,8 +2232,8 @@ export default function App() {
               <ul className="mobile-sublinks">
                 {tools.filter(t => ['security', 'intelligence', 'optimize'].includes(t.category) && t.id !== 'compress').map(tool => (
                   <li key={tool.id}>
-                    <a 
-                      href="#" 
+                    <a
+                      href="#"
                       onClick={(e) => { e.preventDefault(); setSelectedTool(tool); setProcessedResult(null); setIsMobileMenuOpen(false); }}
                       className="mobile-sublink-item"
                     >
@@ -2167,8 +2248,8 @@ export default function App() {
             <li className="mobile-nav-divider"></li>
 
             <li>
-              <a 
-                href="https://neo-files-transfer.pages.dev/download/fa1ff58a1e36" 
+              <a
+                href="https://neo-files-transfer.pages.dev/download/fa1ff58a1e36"
                 className="mobile-nav-link android-download-link"
                 style={{ color: '#10b981', fontWeight: 'bold', display: 'inline-block', textAlign: 'center', width: '100%', padding: '12px' }}
                 onClick={() => setIsMobileMenuOpen(false)}
@@ -2184,150 +2265,163 @@ export default function App() {
       <main className="app-main">
         {processedResult ? (
           <div className="success-layout-vertical">
-            {processedResult.downloadUrl && selectedTool?.id !== 'unlock' && selectedTool?.id !== 'protect' && (
-              <div className="big-dynamic-preview-container">
-                <div className="big-preview-header">
-                  <span className="big-preview-title">
-                    🔍 Live Preview: {processedResult.fileNameToDownload || processedResult.fileName}
-                  </span>
-                  <span className="big-preview-subtitle">
-                    Processed Output Document
-                  </span>
-                </div>
-                <div className="big-preview-content">
-                  {renderSuccessBigPreview(processedResult.downloadUrl, processedResult.fileNameToDownload || processedResult.fileName)}
-                </div>
-              </div>
-            )}
-
             <div className="success-container">
-            <div className="success-icon-wrapper">
-              <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="#22c55e" strokeWidth="2.5">
-                <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-                <polyline points="22 4 12 14.01 9 11.01" />
-              </svg>
-            </div>
-            
-            <h2 className="success-title">{processedResult.toolName} Done!</h2>
-            <p className="success-subtitle">
-              {processedResult.successMessage}
-            </p>
-            <p style={{ color: '#64748b', fontSize: '13px', marginBottom: '24px' }}>
-              File Name: <em>{processedResult.fileName}</em>
-            </p>
+              <div className="success-icon-wrapper">
+                <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="#22c55e" strokeWidth="2.5">
+                  <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+                  <polyline points="22 4 12 14.01 9 11.01" />
+                </svg>
+              </div>
 
-            {processedResult.files && processedResult.files.length > 0 ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '30px' }}>
-                {processedResult.files.length > 1 && (
-                  <button
-                    onClick={() => {
-                      processedResult.files?.forEach((f) => {
+              <h2 className="success-title">{processedResult.toolName} Done!</h2>
+              <p className="success-subtitle">
+                {processedResult.successMessage}
+              </p>
+              <p style={{ color: '#64748b', fontSize: '13px', marginBottom: '24px' }}>
+                File Name: <em>{processedResult.fileName}</em>
+              </p>
+
+              {processedResult.files && processedResult.files.length > 0 ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '30px' }}>
+                  {processedResult.files.length > 1 && (
+                    <button
+                      onClick={async () => {
+                        try {
+                          const zip = new JSZip();
+                          for (const f of processedResult.files || []) {
+                            if (!f.downloadUrl) continue;
+                            const res = await fetch(f.downloadUrl);
+                            const blob = await res.blob();
+                            zip.file(f.fileName, blob);
+                          }
+                          const zipBlob = await zip.generateAsync({ type: 'blob' });
+                          const zipUrl = URL.createObjectURL(zipBlob);
+                          const link = document.createElement('a');
+                          link.href = zipUrl;
+                          link.download = `OmniPDF_${selectedTool?.id || 'files'}_${Date.now()}.zip`;
+                          document.body.appendChild(link);
+                          link.click();
+                          document.body.removeChild(link);
+                          setTimeout(() => URL.revokeObjectURL(zipUrl), 10000);
+                          showToast('success', 'ZIP Ready', `Downloaded ${processedResult.files?.length} files as ZIP.`);
+                        } catch (err) {
+                          showToast('error', 'ZIP Failed', 'Could not create ZIP archive.');
+                        }
+                      }}
+                      className="download-btn"
+                      style={{
+                        background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
+                        boxShadow: '0 4px 14px rgba(16, 185, 129, 0.4)',
+                        marginBottom: '16px'
+                      }}
+                    >
+                      📦 Download All as ZIP ({processedResult.files.length})
+                    </button>
+                  )}
+                  {processedResult.files.map((f, i) => (
+                    <button
+                      key={i}
+                      onClick={() => {
                         const link = document.createElement('a');
                         link.href = f.downloadUrl || '#';
                         link.download = f.fileName;
                         document.body.appendChild(link);
                         link.click();
                         document.body.removeChild(link);
-                      });
-                    }}
-                    className="download-btn"
-                    style={{
-                      background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
-                      boxShadow: '0 4px 14px rgba(16, 185, 129, 0.4)',
-                      marginBottom: '16px'
-                    }}
-                  >
-                    ⚡ Download All Files ({processedResult.files.length})
-                  </button>
-                )}
-                {processedResult.files.map((f, i) => (
-                  <button
-                    key={i}
-                    onClick={() => {
-                      const link = document.createElement('a');
-                      link.href = f.downloadUrl || '#';
-                      link.download = f.fileName;
-                      document.body.appendChild(link);
-                      link.click();
-                      document.body.removeChild(link);
-                    }}
-                    className="download-btn"
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '8px',
-                      textOverflow: 'ellipsis',
-                      overflow: 'hidden',
-                      whiteSpace: 'nowrap'
-                    }}
-                  >
-                    <span>📥 Download: {f.fileName}</span>
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <>
-                {processedResult.summary && (
-                  <div className="success-summary-container">
-                    <h4 className="summary-box-title">AI Summary Results</h4>
-                    <div className="summary-box-content">
-                      {processedResult.summary.split('\n').map((line, i) => (
-                        <p key={i} style={{ margin: '0 0 10px 0', lineHeight: 1.6 }}>{line}</p>
-                      ))}
+                      }}
+                      className="download-btn"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '8px',
+                        textOverflow: 'ellipsis',
+                        overflow: 'hidden',
+                        whiteSpace: 'nowrap'
+                      }}
+                    >
+                      <span>📥 Download: {f.fileName}</span>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <>
+                  {processedResult.summary && (
+                    <div className="success-summary-container">
+                      <h4 className="summary-box-title">AI Summary Results</h4>
+                      <div className="summary-box-content">
+                        {processedResult.summary.split('\n').map((line, i) => (
+                          <p key={i} style={{ margin: '0 0 10px 0', lineHeight: 1.6 }}>{line}</p>
+                        ))}
+                      </div>
+                      <button
+                        onClick={() => {
+                          navigator.clipboard.writeText(processedResult.summary || '');
+                          showToast('success', 'Copied!', 'Summary copied to clipboard.');
+                        }}
+                        className="copy-summary-btn"
+                      >
+                        Copy Summary
+                      </button>
                     </div>
+                  )}
+
+                  {processedResult.downloadUrl && selectedTool?.id !== 'unlock' && selectedTool?.id !== 'protect' && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setOutputPreviewModal({
+                          url: processedResult.downloadUrl!,
+                          fileName: processedResult.fileNameToDownload || processedResult.fileName,
+                        })
+                      }
+                      className="preview-output-btn"
+                    >
+                      👁️ Preview Output
+                    </button>
+                  )}
+
+                  {processedResult.downloadUrl && (
                     <button
                       onClick={() => {
-                        navigator.clipboard.writeText(processedResult.summary || '');
-                        showToast('success', 'Copied!', 'Summary copied to clipboard.');
+                        const link = document.createElement('a');
+                        link.href = processedResult.downloadUrl || '#';
+                        link.download = processedResult.fileNameToDownload || `processed_${processedResult.fileName}`;
+                        document.body.appendChild(link);
+                        link.click();
+                        document.body.removeChild(link);
                       }}
-                      className="copy-summary-btn"
+                      className="download-btn"
                     >
-                      Copy Summary
+                      {processedResult.actionText}
                     </button>
-                  </div>
-                )}
+                  )}
+                </>
+              )}
 
-                {processedResult.downloadUrl && (
-                  <button
-                    onClick={() => {
-                      const link = document.createElement('a');
-                      link.href = processedResult.downloadUrl || '#';
-                      link.download = processedResult.fileNameToDownload || `processed_${processedResult.fileName}`;
-                      document.body.appendChild(link);
-                      link.click();
-                      document.body.removeChild(link);
-                    }}
-                    className="download-btn"
-                  >
-                    {processedResult.actionText}
-                  </button>
-                )}
-              </>
-            )}
-
-            <div className="success-actions">
-              <button 
-                onClick={() => setProcessedResult(null)} 
-                className="action-btn-secondary"
-              >
-                Process Another File
-              </button>
-              <button 
-                onClick={() => { setProcessedResult(null); setSelectedTool(null); }} 
-                className="action-btn-primary"
-              >
-                Go to Dashboard
-              </button>
+              <div className="success-actions">
+                <button
+                  onClick={() => setProcessedResult(null)}
+                  className="action-btn-secondary"
+                >
+                  Process Another File
+                </button>
+                <button
+                  onClick={() => { setProcessedResult(null); setSelectedTool(null); }}
+                  className="action-btn-primary"
+                >
+                  Go to Dashboard
+                </button>
+              </div>
             </div>
           </div>
-        </div>
         ) : selectedTool ? (
           <div>
             <button onClick={() => { setSelectedTool(null); setProcessedResult(null); }} className="back-btn">
               &larr; Back to Tools Grid
             </button>
             <FileUploadZone
+              key={selectedTool.id}
               toolName={selectedTool.name}
               toolId={selectedTool.id}
               allowMultiple={selectedTool.id !== 'split' && selectedTool.id !== 'organize-pdf'}
@@ -2339,14 +2433,14 @@ export default function App() {
                 selectedTool.id === 'jpg-to-pdf' || selectedTool.id === 'scan-to-pdf'
                   ? ['image/jpeg', 'image/jpg', 'image/png']
                   : selectedTool.id === 'word-to-pdf'
-                  ? ['application/vnd.openxmlformats-officedocument.wordprocessingml.document']
-                  : selectedTool.id === 'powerpoint-to-pdf'
-                  ? ['application/vnd.openxmlformats-officedocument.presentationml.presentation']
-                  : selectedTool.id === 'excel-to-pdf'
-                  ? ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']
-                  : selectedTool.id === 'html-to-pdf'
-                  ? ['text/html']
-                  : ['application/pdf']
+                    ? ['application/vnd.openxmlformats-officedocument.wordprocessingml.document']
+                    : selectedTool.id === 'powerpoint-to-pdf'
+                      ? ['application/vnd.openxmlformats-officedocument.presentationml.presentation']
+                      : selectedTool.id === 'excel-to-pdf'
+                        ? ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']
+                        : selectedTool.id === 'html-to-pdf'
+                          ? ['text/html']
+                          : ['application/pdf']
               }
               onProcess={handleProcessTool}
             />
@@ -2388,8 +2482,8 @@ export default function App() {
                     onClick={() => setSelectedTool(tool)}
                     className="tool-card"
                   >
-                    <div 
-                      className="icon-wrapper" 
+                    <div
+                      className="icon-wrapper"
                       style={{ backgroundColor: `${tool.iconColor}22`, color: tool.iconColor }}
                     >
                       {tool.iconPath}
@@ -2407,6 +2501,42 @@ export default function App() {
       <footer className="app-footer">
         &copy; {new Date().getFullYear()} OmniPDF. Decoupled Cloud Architecture Blueprint.
       </footer>
+
+      {/* ─── Output Preview Popup Modal ─── */}
+      {outputPreviewModal && (
+        <div className="privacy-modal-overlay" onClick={() => setOutputPreviewModal(null)}>
+          <div className="privacy-modal-content output-preview-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="privacy-modal-header">
+              <h3>Preview: {outputPreviewModal.fileName}</h3>
+              <button
+                type="button"
+                className="close-modal-btn"
+                onClick={() => setOutputPreviewModal(null)}
+                aria-label="Close Preview"
+              >
+                &times;
+              </button>
+            </div>
+            <div className="output-preview-body">
+              {renderSuccessBigPreview(outputPreviewModal.url, outputPreviewModal.fileName)}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ─── Smooth Queue Modal (Only shown when backend is busy) ─── */}
+      {queueState.inQueue && (
+        <div className="queue-modal-overlay" role="status" aria-live="polite">
+          <div className="queue-modal-card">
+            <div className="queue-spinner" aria-hidden="true" />
+            <h3 className="queue-title">You&apos;re in queue</h3>
+            <p className="queue-subtitle">
+              Other documents are currently being processed ({queueState.activeJobs} active).
+              Your file will start automatically as soon as a slot is free.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* ─── Toast Notification Container ─── */}
       <div className="toast-container">

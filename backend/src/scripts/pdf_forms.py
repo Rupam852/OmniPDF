@@ -4,8 +4,8 @@ import sys
 def flatten_forms(input_path, output_path):
     try:
         doc = fitz.open(input_path)
-        # Flatten form fields (make interactive inputs static text)
-        doc.flatten()
+        # Flatten form fields & annotations (bake interactive inputs into static page content)
+        doc.bake()
         doc.save(output_path, clean=True)
         doc.close()
     except Exception as e:

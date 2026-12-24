@@ -10,9 +10,14 @@ def crop_pdf(input_path, output_path, left, top, right, bottom):
             y0 = rect.y0 + rect.height * (float(top) / 100.0)
             x1 = rect.x1 - rect.width * (float(right) / 100.0)
             y1 = rect.y1 - rect.height * (float(bottom) / 100.0)
-            
-            if x0 < x1 and y0 < y1:
-                page.set_cropbox(fitz.Rect(x0, y0, x1, y1))
+
+            if x0 >= x1 or y0 >= y1:
+                raise ValueError("Crop margins exceed 100% of page dimensions.")
+
+            crop_rect = fitz.Rect(x0, y0, x1, y1) * page.derotation_matrix
+            crop_rect.normalize()
+            crop_rect = crop_rect & page.mediabox
+            page.set_cropbox(crop_rect)
         
         doc.save(output_path, clean=True)
         doc.close()

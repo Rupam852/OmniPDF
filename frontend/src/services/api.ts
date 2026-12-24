@@ -14,6 +14,18 @@ async function getHeaders(token?: string, isMultipart = false): Promise<Record<s
   return headers;
 }
 
+async function parseJsonSafe(response: Response, fallbackMsg: string): Promise<any> {
+  const text = await response.text();
+  try {
+    return text ? JSON.parse(text) : {};
+  } catch {
+    if (!response.ok) {
+      throw new Error(`${fallbackMsg} (HTTP ${response.status})`);
+    }
+    throw new Error(fallbackMsg);
+  }
+}
+
 export interface ApiKeyStatus {
   isConfigured: boolean;
   updatedAt?: string;
@@ -31,7 +43,42 @@ export interface ToolResult {
   files?: { fileName: string; fileData: string; downloadUrl?: string; }[]; // Array of split parts
 }
 
+export interface BackendQueueStatus {
+  status: string;
+  busy: boolean;
+  activeJobs: number;
+  maxConcurrent: number;
+}
+
 export const OmniPdfApi = {
+  /**
+   * Silently check if backend has a free slot before starting a heavy job.
+   * Fails open (returns busy: false) so network hiccups never block the user.
+   */
+  async checkBackendStatus(): Promise<BackendQueueStatus> {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      const response = await fetch(`${API_BASE_URL}/status`, {
+        method: 'GET',
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (!response.ok) {
+        return { status: 'unknown', busy: false, activeJobs: 0, maxConcurrent: 2 };
+      }
+      const data = await response.json();
+      return {
+        status: data.status || 'healthy',
+        busy: Boolean(data.busy),
+        activeJobs: Number(data.activeJobs || 0),
+        maxConcurrent: Number(data.maxConcurrent || 2),
+      };
+    } catch {
+      return { status: 'unknown', busy: false, activeJobs: 0, maxConcurrent: 2 };
+    }
+  },
+
   /**
    * Execute PDF Merge operation (handles multiple file uploads)
    */
@@ -46,7 +93,7 @@ export const OmniPdfApi = {
       body: formData,
     });
 
-    const data = await response.json();
+    const data = await parseJsonSafe(response, 'Merge operation failed');
     if (!response.ok) {
       throw new Error(data.message || 'Merge operation failed');
     }
@@ -67,7 +114,7 @@ export const OmniPdfApi = {
       body: formData,
     });
 
-    const data = await response.json();
+    const data = await parseJsonSafe(response, 'Image conversion failed');
     if (!response.ok) {
       throw new Error(data.message || 'Image conversion failed');
     }
@@ -77,15 +124,21 @@ export const OmniPdfApi = {
   /**
    * Execute AI Summarize operation
    */
-  async summarizePdf(token: string, file: File, geminiKey?: string, summaryFormat?: string): Promise<ToolResult> {
+  async summarizePdf(token: string, file: File, geminiKey?: string, summaryFormat?: string, geminiModel?: string): Promise<ToolResult> {
     const headers = await getHeaders(token, true);
     if (geminiKey) {
       headers['x-gemini-key'] = geminiKey;
+    }
+    if (geminiModel) {
+      headers['x-gemini-model'] = geminiModel;
     }
     const formData = new FormData();
     formData.append('file', file);
     if (summaryFormat) {
       formData.append('summaryFormat', summaryFormat);
+    }
+    if (geminiModel) {
+      formData.append('geminiModel', geminiModel);
     }
 
     const response = await fetch(`${API_BASE_URL}/tools/ai-summarizer`, {
@@ -94,7 +147,7 @@ export const OmniPdfApi = {
       body: formData,
     });
 
-    const data = await response.json();
+    const data = await parseJsonSafe(response, 'AI Summarizer failed. Make sure you set your Gemini Key.');
     if (!response.ok) {
       throw new Error(data.message || 'AI Summarizer failed. Make sure you set your Gemini Key.');
     }
@@ -104,13 +157,19 @@ export const OmniPdfApi = {
   /**
    * Execute OCR PDF operation
    */
-  async ocrPdf(token: string, file: File, geminiKey?: string): Promise<ToolResult> {
+  async ocrPdf(token: string, file: File, geminiKey?: string, geminiModel?: string): Promise<ToolResult> {
     const headers = await getHeaders(token, true);
     if (geminiKey) {
       headers['x-gemini-key'] = geminiKey;
     }
+    if (geminiModel) {
+      headers['x-gemini-model'] = geminiModel;
+    }
     const formData = new FormData();
     formData.append('file', file);
+    if (geminiModel) {
+      formData.append('geminiModel', geminiModel);
+    }
 
     const response = await fetch(`${API_BASE_URL}/tools/ocr`, {
       method: 'POST',
@@ -118,7 +177,7 @@ export const OmniPdfApi = {
       body: formData,
     });
 
-    const data = await response.json();
+    const data = await parseJsonSafe(response, 'OCR PDF failed. Make sure you set your Gemini Key.');
     if (!response.ok) {
       throw new Error(data.message || 'OCR PDF failed. Make sure you set your Gemini Key.');
     }
@@ -138,6 +197,9 @@ export const OmniPdfApi = {
     if (options.geminiKey) {
       headers['x-gemini-key'] = options.geminiKey;
     }
+    if (options.geminiModel) {
+      headers['x-gemini-model'] = options.geminiModel;
+    }
     const formData = new FormData();
     formData.append('file', file);
 
@@ -153,7 +215,7 @@ export const OmniPdfApi = {
       body: formData,
     });
 
-    const data = await response.json();
+    const data = await parseJsonSafe(response, `${endpoint} operation failed`);
     if (!response.ok) {
       throw new Error(data.message || `${endpoint} operation failed`);
     }
@@ -179,7 +241,7 @@ export const OmniPdfApi = {
       body: formData,
     });
 
-    const data = await response.json();
+    const data = await parseJsonSafe(response, 'PDF Comparison failed');
     if (!response.ok) {
       throw new Error(data.message || 'PDF Comparison failed');
     }

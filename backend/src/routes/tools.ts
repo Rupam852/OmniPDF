@@ -15,6 +15,7 @@ import fontkit from '@pdf-lib/fontkit';
 import https from 'https';
 import { AuthenticatedRequest } from '../middleware/auth';
 import { processingLimiter, aiLimiter } from '../middleware/rateLimiter';
+import { incrementActiveJobs, decrementActiveJobs } from '../utils/queueState';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import fs from 'fs';
@@ -34,14 +35,14 @@ async function runPythonScript(args: string[]): Promise<{ stdout: string; stderr
   };
 
   try {
-    return await execFileAsync(pythonCmd, args, { env: customEnv });
+    return await execFileAsync(pythonCmd, args, { env: customEnv, timeout: 60000 });
   } catch (err: any) {
     if (process.env.PYTHON_PATH) {
       throw err;
     }
     if (err.code === 'ENOENT' && pythonCmd === 'python') {
       try {
-        return await execFileAsync('python3', args, { env: customEnv });
+        return await execFileAsync('python3', args, { env: customEnv, timeout: 60000 });
       } catch (err3: any) {
         throw new Error(`Failed to execute Python script. Tried 'python' and 'python3'. Details: ${err3.message}`);
       }
@@ -124,6 +125,25 @@ const upload = multer({
 // Apply rate limiting specifically for processing endpoints
 router.use(processingLimiter);
 
+// Track active processing jobs for frontend queue awareness
+router.use((req, res, next) => {
+  if (req.path === '/log') {
+    next();
+    return;
+  }
+  incrementActiveJobs();
+  let released = false;
+  const release = () => {
+    if (!released) {
+      released = true;
+      decrementActiveJobs();
+    }
+  };
+  res.on('finish', release);
+  res.on('close', release);
+  next();
+});
+
 // ─────────────────────────────────────────────────────────────────────────────
 // HELPERS
 // ─────────────────────────────────────────────────────────────────────────────
@@ -139,6 +159,93 @@ async function loadPdf(buffer: Buffer): Promise<PDFDocument> {
       `Failed to parse the PDF file. It may be corrupted or password-protected. Details: ${err.message}`
     );
   }
+}
+
+const GROQ_MODEL_CHAIN = [
+  'qwen/qwen3.8-27b',
+  'openai/gpt-oss-120b',
+  'openai/gpt-oss-20b',
+];
+const DEFAULT_GROQ_MODEL = GROQ_MODEL_CHAIN[0];
+
+function cleanAiPlainText(text: string): string {
+  return text
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/^#{1,6}\s+/gm, '')       // Strip markdown headings (#, ##, ###)
+    .replace(/\*\*\*(.*?)\*\*\*/g, '$1') // Strip ***bold italic***
+    .replace(/\*\*(.*?)\*\*/g, '$1')     // Strip **bold**
+    .replace(/\*(.*?)\*/g, '$1')         // Strip *italic*
+    .replace(/__(.*?)__/g, '$1')         // Strip __underline__
+    .replace(/`{1,3}([^`]+)`{1,3}/g, '$1') // Strip inline/block backticks
+    .replace(/^\s*[-*]\s+/gm, '• ')      // Convert markdown list markers to clean bullet
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+async function callGroq(apiKey: string, messages: any[]): Promise<string> {
+  let lastError: Error | null = null;
+
+  for (const model of GROQ_MODEL_CHAIN) {
+    try {
+      const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ model, messages }),
+      });
+
+      const data: any = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const errMsg = data?.error?.message || data?.message || `Groq API error (HTTP ${response.status})`;
+        // If auth failed (401/403), don't retry other models with a bad key
+        if (response.status === 401 || response.status === 403) {
+          throw new Error(errMsg);
+        }
+        lastError = new Error(errMsg);
+        console.warn(`[Groq] Model ${model} failed (${response.status}): ${errMsg}. Trying fallback...`);
+        continue;
+      }
+
+      const content = data?.choices?.[0]?.message?.content;
+      if (!content) {
+        lastError = new Error(`Groq model ${model} returned an empty response.`);
+        continue;
+      }
+      const raw = typeof content === 'string' ? content : JSON.stringify(content);
+      return cleanAiPlainText(raw);
+    } catch (err: any) {
+      if (err?.message?.toLowerCase().includes('invalid api key')) {
+        throw err;
+      }
+      lastError = err instanceof Error ? err : new Error(String(err));
+      console.warn(`[Groq] Model ${model} error: ${lastError.message}. Trying fallback...`);
+    }
+  }
+
+  throw lastError || new Error('All Groq models failed.');
+}
+
+/**
+ * Runs async work over items in bounded parallel batches, preserving order.
+ */
+async function mapInBatches<T, R>(
+  items: T[],
+  batchSize: number,
+  worker: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  for (let i = 0; i < items.length; i += batchSize) {
+    const chunk = items.slice(i, i + batchSize);
+    const chunkResults = await Promise.all(
+      chunk.map((item, offset) => worker(item, i + offset))
+    );
+    chunkResults.forEach((res, offset) => {
+      results[i + offset] = res;
+    });
+  }
+  return results;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -250,6 +357,13 @@ function wrapText(text: string, maxCharsPerLine: number): string[] {
   return lines;
 }
 
+function sanitizeWinAnsi(text: string): string {
+  return text
+    .replace(/\r/g, '')
+    .replace(/\t/g, '  ')
+    .replace(/[^\x20-\x7E]/g, '?');
+}
+
 /**
  * Creates a multi-page PDF from plain text.
  */
@@ -325,8 +439,9 @@ async function createPdfFromText(text: string, title: string, language?: string)
         y = pageHeight - margin;
       }
       if (line) {
+        const cleanLine = line.replace(/\r/g, '').replace(/\t/g, '  ');
         try {
-          page.drawText(line, {
+          page.drawText(cleanLine, {
             x: margin,
             y,
             size: fontSize,
@@ -335,7 +450,7 @@ async function createPdfFromText(text: string, title: string, language?: string)
           });
         } catch (e) {
           // Replace non-WinAnsi characters with '?' to prevent encoding crashes
-          const sanitizedLine = line.replace(/[^\x00-\x7F]/g, '?');
+          const sanitizedLine = sanitizeWinAnsi(cleanLine);
           page.drawText(sanitizedLine, {
             x: margin,
             y,
@@ -376,9 +491,9 @@ router.post(
     try {
       console.log(`[Merge PDF] Merging ${files.length} files`);
       const mergedPdf = await PDFDocument.create();
+      const loadedPdfs = await mapInBatches(files, 3, (file) => loadPdf(file.buffer));
 
-      for (const file of files) {
-        const pdf = await loadPdf(file.buffer);
+      for (const pdf of loadedPdfs) {
         const indices = pdf.getPageIndices();
         const copiedPages = await mergedPdf.copyPages(pdf, indices);
         copiedPages.forEach((page) => mergedPdf.addPage(page));
@@ -468,7 +583,7 @@ router.post(
         groups = [
           Array.from({ length: half }, (_, i) => i),
           Array.from({ length: totalPages - half }, (_, i) => i + half),
-        ];
+        ].filter((g) => g.length > 0);
       } else if (splitMode === 'range' && pageRangesRaw) {
         groups = parsePageRanges(pageRangesRaw, totalPages);
       } else {
@@ -480,14 +595,17 @@ router.post(
 
       for (let gi = 0; gi < groups.length; gi++) {
         const pageIndices = groups[gi];
+        if (pageIndices.length === 0) continue;
         const partPdf = await PDFDocument.create();
         const copied = await partPdf.copyPages(pdfDoc, pageIndices);
         copied.forEach((p) => partPdf.addPage(p));
         const bytes = await partPdf.save();
         const b64 = Buffer.from(bytes).toString('base64');
         const baseName = (file.originalname || 'document.pdf').replace(/\.pdf$/i, '');
-        const partName = groups.length === 1
+        const partName = pageIndices.length === 1 && groups.length === 1
           ? `${baseName}_page${pageIndices[0] + 1}.pdf`
+          : groups.length === 1
+          ? `${baseName}_pages${pageIndices[0] + 1}-${pageIndices[pageIndices.length - 1] + 1}.pdf`
           : `${baseName}_part${gi + 1}_pages${pageIndices[0] + 1}-${pageIndices[pageIndices.length - 1] + 1}.pdf`;
         resultFiles.push({
           fileName: partName,
@@ -811,7 +929,14 @@ router.post(
             break;
         }
 
-        page.drawText(watermarkText, {
+        let safeWatermark = watermarkText;
+        try {
+          font.encodeText(safeWatermark);
+        } catch {
+          safeWatermark = sanitizeWinAnsi(safeWatermark);
+        }
+
+        page.drawText(safeWatermark, {
           x,
           y,
           size: fontSize,
@@ -869,12 +994,28 @@ router.post(
       const pdfDoc = await loadPdf(file.buffer);
       const totalPages = pdfDoc.getPageCount();
 
-      const pagesToRemove = new Set(
-        pageNumbersRaw
-          .split(',')
-          .map((s) => parseInt(s.trim(), 10) - 1)
-          .filter((i) => i >= 0 && i < totalPages)
-      );
+      const pagesToRemove = new Set<number>();
+      for (const token of pageNumbersRaw.split(',')) {
+        const part = token.trim();
+        if (!part) continue;
+        if (part.includes('-')) {
+          const [startStr, endStr] = part.split('-');
+          const start = parseInt(startStr.trim(), 10);
+          const end = parseInt(endStr.trim(), 10);
+          if (!isNaN(start) && !isNaN(end)) {
+            const lo = Math.max(1, Math.min(start, end));
+            const hi = Math.min(totalPages, Math.max(start, end));
+            for (let p = lo; p <= hi; p++) {
+              pagesToRemove.add(p - 1);
+            }
+          }
+        } else {
+          const pageNum = parseInt(part, 10);
+          if (!isNaN(pageNum) && pageNum >= 1 && pageNum <= totalPages) {
+            pagesToRemove.add(pageNum - 1);
+          }
+        }
+      }
 
       if (pagesToRemove.size === 0) {
         res.status(400).json({
@@ -1038,7 +1179,14 @@ router.post(
           x = (width - textWidth) / 2;
         }
 
-        page.drawText(pageLabel, {
+        let safeLabel = pageLabel;
+        try {
+          font.encodeText(safeLabel);
+        } catch {
+          safeLabel = sanitizeWinAnsi(safeLabel);
+        }
+
+        page.drawText(safeLabel, {
           x,
           y,
           size: fontSize,
@@ -1208,9 +1356,9 @@ router.post(
       console.log(`[JPG to PDF] Converting ${files.length} image(s) to PDF`);
       const pdfDoc = await PDFDocument.create();
 
-      for (const file of files) {
+      const embeddedImages = await mapInBatches(files, 3, async (file) => {
         let mime = file.mimetype;
-        
+
         // Extension fallback if mime type is generic octet-stream
         if (mime === 'application/octet-stream') {
           const ext = path.extname(file.originalname || '').toLowerCase();
@@ -1221,16 +1369,18 @@ router.post(
           }
         }
 
-        let image;
         if (mime === 'image/jpeg' || mime === 'image/jpg') {
-          image = await pdfDoc.embedJpg(file.buffer);
-        } else if (mime === 'image/png') {
-          image = await pdfDoc.embedPng(file.buffer);
-        } else {
-          console.warn(`[JPG to PDF] Skipping unsupported mime type: ${mime}`);
-          continue;
+          return pdfDoc.embedJpg(file.buffer);
         }
+        if (mime === 'image/png') {
+          return pdfDoc.embedPng(file.buffer);
+        }
+        console.warn(`[JPG to PDF] Skipping unsupported mime type: ${mime}`);
+        return null;
+      });
 
+      for (const image of embeddedImages) {
+        if (!image) continue;
         const page = pdfDoc.addPage([image.width, image.height]);
         page.drawImage(image, { x: 0, y: 0, width: image.width, height: image.height });
       }
@@ -1339,42 +1489,46 @@ router.post(
   upload.single('file'),
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const file = req.file;
-    const geminiApiKey = (req.headers['x-gemini-key'] as string) || req.body.apiKey;
+    const groqKey = (req.headers['x-openrouter-key'] as string) || (req.headers['x-gemini-key'] as string) || req.body.apiKey;
     const summaryFormat: string = req.body.summaryFormat || 'bullets';
 
     if (!file) {
       res.status(400).json({ error: 'Bad Request', message: 'A PDF document is required.' });
       return;
     }
-    if (!geminiApiKey) {
+    if (!groqKey) {
       res.status(400).json({
-        error: 'Gemini Key Missing',
-        message: 'A Google Gemini API key must be provided to use the AI Summarizer.',
+        error: 'API Key Missing',
+        message: 'A Groq API key must be provided to use the AI Summarizer.',
       });
       return;
     }
 
+    const tempDir = path.join(__dirname, '../../temp');
+    if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true });
+    const inputTempPath = path.join(tempDir, `sum-${Date.now()}-${Math.round(Math.random() * 1e6)}.pdf`);
+
     try {
-      console.log(`[AI Summarizer] File: ${file.size} bytes, format: ${summaryFormat}`);
-      const genAI = new GoogleGenerativeAI(geminiApiKey);
-      const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' });
+      console.log(`[AI Summarizer] File: ${file.size} bytes, format: ${summaryFormat}, model: ${DEFAULT_GROQ_MODEL}`);
+
+      await fs.promises.writeFile(inputTempPath, file.buffer);
+      const extractScript = path.join(__dirname, '../scripts/extract_pdf_for_ai.py');
+      const { stdout } = await runPythonScript([extractScript, inputTempPath, 'text']);
+      const extracted = JSON.parse(stdout || '{}');
+      const pdfText: string = (extracted.text || '').trim();
+
+      if (!pdfText) {
+        throw new Error('Could not extract readable text from this PDF.');
+      }
 
       const prompt =
         summaryFormat === 'paragraph'
-          ? 'Analyze this PDF document and generate a clear, concise executive summary in fluid paragraph form, highlighting key points and conclusions.'
-          : 'Analyze this PDF document and generate a structured executive summary with clear bullet points for key findings, main topics, and actionable insights.';
+          ? 'Analyze this PDF document text and generate a clear, concise executive summary in fluid paragraph form, highlighting key points and conclusions. Use plain text only—never use Markdown symbols like *, **, ***, #, ##, or backticks.'
+          : 'Analyze this PDF document text and generate a structured executive summary with clean bullet points for key findings, main topics, and actionable insights. Use plain text only—never use Markdown symbols like *, **, ***, #, ##, or backticks.';
 
-      const result = await model.generateContent([
-        {
-          inlineData: {
-            data: file.buffer.toString('base64'),
-            mimeType: 'application/pdf',
-          },
-        },
-        { text: prompt },
+      const summaryText = await callGroq(groqKey, [
+        { role: 'user', content: `${prompt}\n\n${pdfText.slice(0, 18000)}` },
       ]);
-
-      const summaryText = result.response.text();
       const summaryPdfBase64 = await createPdfFromText(summaryText, 'AI EXECUTIVE SUMMARY — OmniPDF');
 
       res.status(200).json({
@@ -1388,8 +1542,10 @@ router.post(
       console.error('[AI Summarizer] Error:', error);
       res.status(500).json({
         error: 'AI Processing Failed',
-        message: error.message || 'Could not summarize document. Check your Gemini API key.',
+        message: error.message || 'Could not summarize document. Check your Groq API key.',
       });
+    } finally {
+      try { if (fs.existsSync(inputTempPath)) fs.unlinkSync(inputTempPath); } catch {}
     }
   }
 );
@@ -1478,39 +1634,45 @@ router.post(
   upload.single('file'),
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const file = req.file;
-    const geminiApiKey = (req.headers['x-gemini-key'] as string) || req.body.apiKey;
+    const groqKey = (req.headers['x-openrouter-key'] as string) || (req.headers['x-gemini-key'] as string) || req.body.apiKey;
 
     if (!file) {
       res.status(400).json({ error: 'Bad Request', message: 'A PDF document is required.' });
       return;
     }
-    if (!geminiApiKey) {
+    if (!groqKey) {
       res.status(400).json({
-        error: 'Gemini Key Missing',
-        message: 'A Google Gemini API key must be provided to use the OCR PDF tool.',
+        error: 'API Key Missing',
+        message: 'A Groq API key must be provided to use the OCR PDF tool.',
       });
       return;
     }
 
+    const tempDir = path.join(__dirname, '../../temp');
+    if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true });
+    const inputTempPath = path.join(tempDir, `ocr-${Date.now()}-${Math.round(Math.random() * 1e6)}.pdf`);
+
     try {
-      console.log(`[OCR PDF] File: ${file.size} bytes`);
-      const genAI = new GoogleGenerativeAI(geminiApiKey);
-      const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' });
+      console.log(`[OCR PDF] File: ${file.size} bytes, model: ${DEFAULT_GROQ_MODEL}`);
 
-      const prompt =
-        "Analyze this scanned PDF document and perform full OCR. Extract all the text page by page, preserving the document's structure, headings, paragraphs, and lists as closely as possible. Return only the clean extracted text. Do not add any extra explanations or conversational text.";
+      await fs.promises.writeFile(inputTempPath, file.buffer);
+      const extractScript = path.join(__dirname, '../scripts/extract_pdf_for_ai.py');
+      const { stdout } = await runPythonScript([extractScript, inputTempPath, 'text']);
+      const extracted = JSON.parse(stdout || '{}');
+      const pdfText: string = (extracted.text || '').trim();
 
-      const result = await model.generateContent([
+      if (!pdfText) {
+        throw new Error('This PDF contains image-only pages without selectable text (Groq text models require selectable text).');
+      }
+
+      const ocrText = await callGroq(groqKey, [
         {
-          inlineData: {
-            data: file.buffer.toString('base64'),
-            mimeType: 'application/pdf',
-          },
+          role: 'user',
+          content:
+            "Clean, format, and restore structure (headings, paragraphs, lists) for the following extracted PDF text. Use plain text only—never use Markdown symbols like *, **, ***, #, ##, or backticks. Return only the clean formatted text without extra commentary.\n\n" +
+            pdfText.slice(0, 18000),
         },
-        { text: prompt },
       ]);
-
-      const ocrText = result.response.text();
       const ocrPdfBase64 = await createPdfFromText(ocrText, 'OCR EXTRACTED DOCUMENT — OmniPDF');
 
       res.status(200).json({
@@ -1524,8 +1686,10 @@ router.post(
       console.error('[OCR PDF] Error:', error);
       res.status(500).json({
         error: 'OCR Processing Failed',
-        message: error.message || 'Could not perform OCR. Check if your Gemini API key is valid.',
+        message: error.message || 'Could not process document. Check if your Groq API key is valid.',
       });
+    } finally {
+      try { if (fs.existsSync(inputTempPath)) fs.unlinkSync(inputTempPath); } catch {}
     }
   }
 );
@@ -1777,8 +1941,7 @@ router.post(
     try {
       await fs.promises.writeFile(inputTempPath, file.buffer);
       const scriptPath = path.join(__dirname, '../scripts/pdf_to_word.py');
-
-      await runPythonScript( [scriptPath, inputTempPath, outputTempPath, geminiApiKey]);
+      await runPythonScript([scriptPath, inputTempPath, outputTempPath, geminiApiKey, DEFAULT_GROQ_MODEL]);
 
       if (!fs.existsSync(outputTempPath)) {
         throw new Error('PDF to Word script did not generate output file.');
@@ -1836,8 +1999,7 @@ router.post(
     try {
       await fs.promises.writeFile(inputTempPath, file.buffer);
       const scriptPath = path.join(__dirname, '../scripts/pdf_to_powerpoint.py');
-
-      await runPythonScript( [scriptPath, inputTempPath, outputTempPath, geminiApiKey]);
+      await runPythonScript([scriptPath, inputTempPath, outputTempPath, geminiApiKey, DEFAULT_GROQ_MODEL]);
 
       if (!fs.existsSync(outputTempPath)) {
         throw new Error('PDF to PowerPoint script did not generate output file.');
@@ -1895,8 +2057,7 @@ router.post(
     try {
       await fs.promises.writeFile(inputTempPath, file.buffer);
       const scriptPath = path.join(__dirname, '../scripts/pdf_to_excel.py');
-
-      await runPythonScript( [scriptPath, inputTempPath, outputTempPath, geminiApiKey]);
+      await runPythonScript([scriptPath, inputTempPath, outputTempPath, geminiApiKey, DEFAULT_GROQ_MODEL]);
 
       if (!fs.existsSync(outputTempPath)) {
         throw new Error('PDF to Excel script did not generate output file.');
