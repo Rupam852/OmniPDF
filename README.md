@@ -1,16 +1,14 @@
-# ⚡ OmniPDF — Premium Document Suite
+# ⚡ OmniPDF — Full-Stack PDF & AI Document Suite
 
 <div align="center">
 
-![OmniPDF Banner](https://img.shields.io/badge/OmniPDF-Premium%20PDF%20Suite-3b82f6?style=for-the-badge&logo=adobeacrobatreader&logoColor=white)
-
-**A professional, full-stack PDF processing suite — Web Client, Android App, and Secure Cloud API**
+**A full-stack PDF processing suite — Microsoft Fluent 2 Web Client, Material 3 Android App, and Hybrid Cloud API**
 
 [![Vercel Deployment](https://img.shields.io/badge/Live%20Demo-omnipdf--converter.vercel.app-10b981?style=flat-square&logo=vercel)](https://omnipdf-converter.vercel.app)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow?style=flat-square)](LICENSE)
 [![React](https://img.shields.io/badge/React-18-61dafb?style=flat-square&logo=react)](https://react.dev)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.4-3178c6?style=flat-square&logo=typescript)](https://www.typescriptlang.org)
-[![Flutter](https://img.shields.io/badge/Flutter-Android-02569b?style=flat-square&logo=flutter)](https://flutter.dev)
+[![Flutter](https://img.shields.io/badge/Flutter-Material%203-02569b?style=flat-square&logo=flutter)](https://flutter.dev)
 [![Node.js](https://img.shields.io/badge/Node.js-Express-339933?style=flat-square&logo=nodedotjs)](https://nodejs.org)
 
 </div>
@@ -19,219 +17,128 @@
 
 ## 📖 Overview
 
-**OmniPDF** is a premium, full-stack document processing suite offering **20+ powerful PDF tools** accessible through a beautiful, responsive React workspace and a native Android application. It utilizes a decoupled, secure architecture featuring a Node.js/Express backend, Python core-processing scripts, and an in-browser WebAssembly PDF compression engine.
-
-### Why OmniPDF?
-* ⚡ **High-Speed Execution** — Standard actions (compress, merge, split) execute in seconds with WebAssembly and multi-threaded script workers.
-* 🔒 **100% Account-Free Privacy** — No signup, no Firebase, and zero tracking. All files are processed entirely in-memory and instantly purged post-download.
-* 📏 **Up to 15MB Combined Uploads** — Process large individual documents or execute bulk conversions sequentially under a unified 15MB size limit.
-* 🤖 **AI-Powered OCR & Summarizer** — Seamlessly transcribe scans or query highlights from your PDF documents via secure Gemini 1.5 Flash integrations.
+**OmniPDF** offers **35+ PDF & AI tools** across a **Microsoft Fluent 2** React web workspace and a **Material Design 3** Flutter Android app. It runs a **Hybrid Cloud Architecture**:
+- **Browser-side:** Client-side PDF compression & preview rendering.
+- **Lightweight API (Node.js + PyMuPDF):** Merge, split, rotate, protect, unlock, watermark, page numbers, headers/footers, resize, and AI tools.
+- **Heavy Docker Worker (LibreOffice + Ghostscript):** Pixel-perfect Word/PowerPoint/Excel-to-PDF, PDF-to-Word/PowerPoint/Excel/JPG, ISO PDF/A-2b, Grayscale, OCR, and Compare.
+- **Zero Hardcoded Secrets:** AI features (Summarizer, OCR, Translate, Chat with PDF, PDF-to-Word/PPT/Excel) use **BYOK (Bring Your Own Groq API Key)** entered by the user at runtime.
 
 ---
 
 ## ✨ Features Directory
 
 ### 📂 Organize PDF
-* **Merge PDF** — Combine multiple PDFs into a single document in any custom sequence.
-* **Split PDF** — Extract pages into independent files (every page, split in half, or custom ranges).
-* **Remove Pages** — Delete unnecessary pages and compile the remaining clean layout.
-* **Extract Pages** — Select specific indices and export them as a standalone document.
-* **Organize PDF** — Instantly reverse page orientation or supply a custom index structure (e.g. `3,1,2`).
+* **Merge PDF** — Combine multiple PDFs in any custom order.
+* **Split PDF** — Split every page (ZIP), split in half, or extract custom page ranges.
+* **Remove Pages** — Delete specific pages or ranges (e.g. `1, 3-5`).
+* **Extract Pages** — Export selected page numbers/ranges into a new PDF.
+* **Organize PDF** — Reverse or reorder pages with custom index lists.
+* **Scan to PDF** — Capture camera scans and compile directly into a PDF.
 
 ### ⚙️ Optimize PDF
-* **Compress PDF** — Shave up to 90% off document size using custom WebAssembly algorithms.
-* **Repair PDF** — Automatically repair malformed headers or corrupt byte streams.
-* **OCR PDF (AI)** — Transcribe handwritten or typed scanned pages into copyable text.
+* **Compress PDF** — In-browser PDF compression (by percentage or exact KB/MB target).
+* **Repair PDF** — Fix corrupt PDF cross-reference tables and headers.
+* **Grayscale PDF** — Convert color PDFs into print-ready Black & White / Grayscale.
+* **OCR PDF (AI)** — Extract text from scanned PDFs with parallel batch processing.
 
 ### 🔄 Convert to PDF
-* **JPG / PNG to PDF** — Batch-compile layout images into an aligned PDF binder.
-* **Word to PDF** — Convert `.docx` word processing documents with active styling preservation.
-* **PowerPoint to PDF** — Convert `.pptx` slides to PDF archives.
-* **Excel to PDF** — Convert `.xlsx` spreadsheets to document pages.
-* **HTML to PDF** — Render input HTML pages directly to PDFs.
+* **JPG / PNG to PDF** — Convert multiple images into a single PDF.
+* **Word to PDF** — Convert `.docx` / `.doc` with LibreOffice Writer A4 fidelity.
+* **PowerPoint to PDF** — Convert `.pptx` / `.ppt` slides with LibreOffice Impress + Office-metric fonts.
+* **Excel to PDF** — Convert `.xlsx`, `.xls`, `.xlsm`, `.csv`, `.ods` with Fit-to-1-Page-Wide A4 layout.
+* **HTML / URL to PDF** — Convert uploaded `.html` files or live website URLs (`https://...`) to A4 PDF.
 
 ### 📤 Convert from PDF
-* **PDF to JPG** — Convert document pages into compressed JPEG image slides.
-* **PDF to Word** — Export PDF layouts back to editable Word documents.
-* **PDF to PowerPoint** — Export slide decks back to PPTX formatting.
-* **PDF to Excel** — Parse PDF tables directly into structured spreadsheets.
-* **PDF to PDF/A** — Conform to the ISO standard for long-term digital archiving.
+* **PDF to JPG** — Export PDF pages as high-resolution JPEG images (ZIP).
+* **PDF to Word** — Convert PDF layouts into editable `.docx` documents.
+* **PDF to PowerPoint** — Generate executive 16:9 `.pptx` slides from PDF content.
+* **PDF to Excel** — Extract tables into styled `.xlsx` workbooks with numeric types & auto-fit columns.
+* **PDF to PDF/A** — Convert to ISO **PDF/A-2b** archival format via Ghostscript.
 
-### ✏️ Edit PDF
-* **Watermark** — Overlay custom text stamps with adjustable opacity, positioning, and rotation.
-* **Rotate PDF** — Reorient page spreads by 90°, 180°, or 270° increments.
-* **Page Numbers** — Insert customizable pagination headers/footers.
-* **Crop PDF** — Trim margins by percentage adjustments.
-* **PDF Forms** — Automatically detect and flatten fillable interactive fields.
+### ✏️ Edit & Security
+* **Sign PDF** — Draw signature on canvas or type cursive signature with position, page range, and date stamp.
+* **Header & Footer** — Add custom headers/footers with `{page}` and `{total}` variables.
+* **Resize to A4** — Standardize mixed-size pages onto A4 Portrait/Landscape or US Letter.
+* **Watermark**, **Rotate PDF**, **Page Numbers**, **Crop PDF**, **Flatten PDF Forms**.
+* **Protect PDF (AES-256)**, **Unlock PDF**, **Redact PDF**, **Compare PDF**.
 
-### 🔐 Security & Utilities
-* **Protect PDF** — Strong AES-256 password encryption blocks unauthorized access.
-* **Unlock PDF** — Strip security permissions from accessible PDFs using your password.
-* **Sign PDF** — Place customized digital name signature stamps.
-* **Redact PDF** — Permanently blackout sensitive keywords (e.g., SSN, passwords, emails).
-* **Compare PDF** — Side-by-side versions check pointing out added/removed texts.
+### 🤖 AI PDF Intelligence (Groq BYOK)
+* **AI Summarizer** — Executive, Bullet, or Detailed summaries.
+* **Translate PDF** — Translate PDF documents into Hindi, Bengali, English, Spanish, French, German, Arabic, or Japanese.
+* **Chat with PDF** — Ask questions about any uploaded PDF and get instant answers.
 
 ---
 
-## 🏗️ Architecture Blueprint
+## 🚀 Fork & Local Setup Guide
 
-```
-┌─────────────────────────────────────────────────────────┐
-│                     User Clients                         │
-│                                                          │
-│   ┌──────────────────┐      ┌────────────────────────┐  │
-│   │  React Web App   │      │  Flutter Android App   │  │
-│   │  (Vite + TS)     │      │  (Dart)                │  │
-│   └────────┬─────────┘      └──────────┬─────────────┘  │
-│            │                            │                │
-│   ┌────────▼─────────┐                  │                │
-│   │ Browser WASM     │                  │                │
-│   │ (Compression)    │                  │                │
-│   └──────────────────┘                  │                │
-└───────────────────────────────┬─────────┘────────────────┘
-                                │ HTTPS REST API
-                    ┌───────────▼───────────────┐
-                    │   Node.js + Express API   │
-                    │   (TypeScript, Render)    │
-                    │                           │
-                    │  ┌─────────────────────┐  │
-                    │  │  Python Scripts     │  │
-                    │  │  (PyMuPDF, docx,    │  │
-                    │  │   pptx, pdf2docx,   │  │
-                    │  │   Google Gemini)    │  │
-                    │  └─────────────────────┘  │
-                    └───────────────────────────┘
-```
-
----
-
-## 🛠️ Technology Stack
-
-### Web Workspace (`/frontend`)
-* **React 18** — High-performance dynamic component tree layout.
-* **TypeScript 5.4** — Enforced type safety and static error-avoidance.
-* **Vite 5** — Rapid hot module replacement and production builds.
-* **Vanilla CSS** — Micro-interactions, slide transitions, and responsive grid system.
-* **WebAssembly** — High-efficiency local PDF compression logic.
-
-### Cloud Server (`/backend`)
-* **Node.js + Express** — Secure REST API router.
-* **Multer** — Streamlines multi-file upload management.
-* **pdf-lib** — Fast in-memory PDF merging and configuration.
-* **PyMuPDF** — Main Python library for rendering page images, redactions, and crops.
-* **pdf2docx / pdf2pptx** — High-fidelity document conversions.
-* **Google Generative AI SDK** — Powers AI Summaries and OCR readings.
-
-### Mobile Client (`/mobile`)
-* **Flutter SDK 3** — Beautiful, fluid interface rendering across Android devices.
-* **Dart** — Type-safe client architecture.
-* **http** — Multi-part network upload communications.
-
----
-
-## 🔒 Security & Data Sanitation
-
-* **Strict CORS Rules** — Server only responds to requests originating from `omnipdf-converter.vercel.app`.
-* **Helmet Protection** — Evaluates 15 secure headers (HSTS, Content Security Policy, XSS blocks).
-* **Rate Limits** — REST Route Limits (100 req / 15m), processing pipelines (5 files / min), and AI API calls (2 req / min).
-* **Upload Whitelist** — Discards invalid MIME formats (rejects executables, archives, scripts).
-* **In-Memory Pipe** — Files are uploaded as buffers, processed in memory, and immediately deleted.
-* **Auto-Purge Cron** — Any stray directory nodes are cleaned up automatically on backend restart.
-
----
-
-## 🚀 Local Installation
+Anyone can fork and build this repository locally without any private credentials.
 
 ### Prerequisites
-* [Node.js](https://nodejs.org/) v18+
-* [Python 3.9+](https://www.python.org/) with `pip`
-* [Flutter SDK](https://docs.flutter.dev/get-started/install)
+* **Node.js** v18+
+* **Python** 3.10+ with `pip`
+* **Flutter SDK** 3.x (for the Android app)
+* *(Optional)* **Docker** or **LibreOffice + Ghostscript** for full Office/PDF-A rendering
 
-### 1. Clone & Set Up
+### 1. Clone the Repository
 ```bash
 git clone https://github.com/Rupam852/OmniPDF.git
 cd OmniPDF
 ```
 
-### 2. Configure Backend
+### 2. Backend Setup (`/backend`)
 ```bash
 cd backend
+cp .env.example .env
 npm install
 pip install -r requirements.txt
-```
-Create a `backend/.env` file with:
-```env
-PORT=5000
-NODE_ENV=development
-ALLOWED_ORIGINS=http://localhost:5173
-ENCRYPTION_KEY=your_64_character_hexadecimal_encryption_key
-```
-Start development backend:
-```bash
 npm run dev
-# Server running at http://localhost:5000
+```
+The backend starts at `http://localhost:5000` (health check: `GET /api/status`).
+
+#### Docker Setup (Recommended for Production / Heavy Tools)
+`backend/Dockerfile` includes Node.js 20, Python 3, LibreOffice (Writer/Impress/Calc), Office-metric fonts (`Carlito`, `Caladea`, `Liberation2`, `Noto`), and Ghostscript:
+```bash
+cd backend
+docker build -t omnipdf-backend .
+docker run -d -p 5000:5000 --name omnipdf-api omnipdf-backend
 ```
 
-### 3. Configure Frontend
+### 3. Frontend Setup (`/frontend`)
 ```bash
-cd ../frontend
+cd frontend
+cp .env.example .env
 npm install
-```
-Create a `frontend/.env` file with:
-```env
-VITE_API_URL=http://localhost:5000/api
-```
-Start development web client:
-```bash
 npm run dev
-# Web client opens at http://localhost:5173
 ```
-
-### 4. Run Mobile App
+To build for production:
 ```bash
-cd ../mobile
-flutter pub get
-flutter run
+npm run build
 ```
+Environment variables in `frontend/.env`:
+- `VITE_API_URL` — Primary backend URL (e.g. `http://localhost:5000/api`)
+- `VITE_HEAVY_API_URL` — Optional separate heavy-worker URL (defaults to `VITE_API_URL` if unset)
 
----
-
-## 📋 API Integration Index
-
-Production URL: `https://omnipdf-backed.onrender.com/api`
-
-| Method | Endpoint | Purpose | Limit |
-|:---|:---|:---|:---|
-| **POST** | `/tools/merge` | Merges array of PDF files | 5 / min |
-| **POST** | `/tools/split` | Splits PDF pages into ranges | 5 / min |
-| **POST** | `/tools/compress` | Compresses target document | 5 / min |
-| **POST** | `/tools/protect` | Encrypts PDF (AES-256) | 5 / min |
-| **POST** | `/tools/unlock` | Strips PDF credentials | 5 / min |
-| **POST** | `/tools/watermark` | Adds opacity text stamp | 5 / min |
-| **POST** | `/tools/rotate` | Rotates document pages | 5 / min |
-| **POST** | `/tools/redact` | permanently blacks out text | 5 / min |
-| **POST** | `/tools/ocr` | AI scanned OCR reader | 2 / min |
-| **POST** | `/tools/ai-summarizer`| AI Summarizer module | 2 / min |
-| **POST** | `/tools/pdf-to-word` | Exports PDF to docx format | 5 / min |
-| **POST** | `/tools/jpg-to-pdf` | Combines images into PDF | 5 / min |
-| **POST** | `/tools/compare` | Compares two PDFs (diff report) | 5 / min |
-
-* All endpoints accept `multipart/form-data`.
-* Maximum combined payload size limit: **15MB**.
+### 4. Android App Setup (`/mobile`)
+```bash
+cd mobile
+flutter pub get
+flutter analyze
+flutter build apk --release
+```
+*(Note: To point a forked mobile build at your own backend, update `kRenderBaseUrl` and `kInstaBoxBaseUrl` at the top of `mobile/lib/main.dart`.)*
 
 ---
 
 ## 📧 Contact & Support
 
 * **Website**: [omnipdf-converter.vercel.app](https://omnipdf-converter.vercel.app)
-* **Issues Tracker**: [GitHub Issues](https://github.com/Rupam852/OmniPDF/issues)
-* **Support Contact**: omnipdfadminsupport@gmail.com
+* **Issues**: [GitHub Issues](https://github.com/Rupam852/OmniPDF/issues)
+* **Support Email**: rupambairagya08@gmail.com
 
 ---
 
 <div align="center">
 
-© 2026 OmniPDF.  
-Built with ❤️ using React, Node.js, Python & Flutter
+© 2026 OmniPDF — Built with React, TypeScript, Node.js, Python & Flutter
 
 </div>
