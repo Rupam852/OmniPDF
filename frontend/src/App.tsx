@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import JSZip from 'jszip';
 import {
   DocumentAdd24Filled,
@@ -488,12 +488,37 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [processedResult]);
 
-  // Auto-close any open dropdown, reset scroll, and silently warm up backend when opening a server tool
+  const savedScrollYRef = useRef<number>(0);
+  const prevSelectedToolRef = useRef<typeof selectedTool>(null);
+
+  // Track scroll position while browsing Workspace / Landing Page
+  useEffect(() => {
+    if (selectedTool) return;
+    const onScroll = () => {
+      savedScrollYRef.current = window.scrollY;
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [selectedTool]);
+
+  // Auto-close any open dropdown, manage scroll (top on tool open, restore on exit), and warm up backend
   useEffect(() => {
     setOpenDropdown(null);
-    window.scrollTo(0, 0);
-    if (selectedTool && selectedTool.id !== 'compress') {
-      OmniPdfApi.checkBackendStatus(selectedTool.id).catch(() => {});
+    const wasInTool = prevSelectedToolRef.current !== null;
+    prevSelectedToolRef.current = selectedTool;
+
+    if (selectedTool) {
+      window.scrollTo(0, 0);
+      if (selectedTool.id !== 'compress') {
+        OmniPdfApi.checkBackendStatus(selectedTool.id).catch(() => {});
+      }
+    } else if (wasInTool) {
+      requestAnimationFrame(() => {
+        window.scrollTo(0, savedScrollYRef.current);
+      });
+    } else {
+      savedScrollYRef.current = 0;
+      window.scrollTo(0, 0);
     }
   }, [selectedTool, showLandingPage]);
 
