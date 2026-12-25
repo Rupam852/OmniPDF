@@ -308,7 +308,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     {
       'id': 'ai_summarizer',
       'name': 'AI Summarizer',
-      'desc': 'Get structured executive summaries via Gemini.',
+      'desc': 'Get structured executive summaries via Groq AI.',
       'color': const Color(0xFF8B5CF6),
       'icon': FluentIcons.sparkle_24_filled,
     },
@@ -379,7 +379,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     {
       'id': 'ocr',
       'name': 'OCR PDF',
-      'desc': 'Convert scanned PDF using Gemini AI. Requires Gemini Key.',
+      'desc': 'Convert scanned PDF using Groq AI. Requires Groq Key.',
       'color': const Color(0xFF10B981),
       'icon': FluentIcons.scan_text_24_filled,
     },
@@ -1444,7 +1444,7 @@ class _ToolRunnerScreenState extends State<ToolRunnerScreen> {
       if (!mounted) return;
       showCustomSnackBar(
         context: context,
-        message: '🔑 Gemini API Key is required for this tool. Tap the key icon in the top-right to add it.',
+        message: 'Groq API Key is required for this tool. Tap Settings to add your gsk_... key.',
         backgroundColor: const Color(0xFF7C3AED),
         icon: Icons.vpn_key_outlined,
         duration: const Duration(seconds: 5),
@@ -1767,7 +1767,7 @@ class _ToolRunnerScreenState extends State<ToolRunnerScreen> {
             _responseDataBase64 = resData['fileData'];
             _successMessage = widget.tool['id'] == 'ocr'
                 ? 'Your PDF has been OCR-processed successfully!'
-                : 'Your PDF has been summarized successfully using Gemini AI!';
+                : 'Your PDF has been summarized successfully using Groq AI!';
             _actionText = widget.tool['id'] == 'ocr'
                 ? 'Download OCR PDF'
                 : 'Download Summary PDF';
@@ -2613,7 +2613,7 @@ class _ToolRunnerScreenState extends State<ToolRunnerScreen> {
                                   }
                                 },
                                 decoration: const InputDecoration(
-                                  labelText: 'Google Gemini API Key',
+                                  labelText: 'Groq API Key (gsk_...)',
                                   labelStyle: TextStyle(fontSize: 12, color: Colors.grey),
                                   border: OutlineInputBorder(),
                                   prefixIcon: Icon(Icons.vpn_key_rounded, size: 18),
@@ -2653,8 +2653,8 @@ class _ToolRunnerScreenState extends State<ToolRunnerScreen> {
                               const SizedBox(height: 8),
                               Text(
                                 isAiRequired
-                                    ? '* This tool requires a Gemini API Key to function.'
-                                    : '* Gemini AI is optional here. Leave empty to use direct conversion.',
+                                    ? '* This tool requires a Groq API Key (gsk_...) to function.'
+                                    : '* Groq AI is optional here. Leave empty to use direct conversion.',
                                 style: TextStyle(
                                   fontSize: 10,
                                   fontStyle: FontStyle.italic,
@@ -3446,7 +3446,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Gemini API Settings'),
+        title: const Text('Groq AI Settings'),
         backgroundColor: const Color(0xFF0B1329),
       ),
       body: SingleChildScrollView(
@@ -3460,7 +3460,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             const SizedBox(height: 8),
             const Text(
-              'Provide your own Gemini API key. The key is stored locally in memory and sent via secure headers to run AI Summarizer and OCR PDF tools.',
+              'Provide your own Groq API key (gsk_... from console.groq.com). The key is stored locally on your device to run AI Summarizer, OCR, Translate, Chat, and smart PDF conversions.',
               style: TextStyle(color: Colors.grey),
             ),
             const SizedBox(height: 30),
