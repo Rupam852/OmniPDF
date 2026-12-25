@@ -1869,8 +1869,14 @@ router.post(
   upload.single('file'),
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const file = req.file;
-    if (!file) {
-      res.status(400).json({ error: 'Bad Request', message: 'An HTML file is required.' });
+    const rawUrl = typeof req.body.url === 'string' ? req.body.url.trim() : '';
+
+    if (!file && !rawUrl) {
+      res.status(400).json({ error: 'Bad Request', message: 'An HTML file or a website URL is required.' });
+      return;
+    }
+    if (rawUrl && !/^https?:\/\/.+/i.test(rawUrl)) {
+      res.status(400).json({ error: 'Bad Request', message: 'URL must start with http:// or https://' });
       return;
     }
 
@@ -1884,10 +1890,13 @@ router.post(
     const outputTempPath = path.join(tempDir, `output-${uniqueSuffix}.pdf`);
 
     try {
-      await fs.promises.writeFile(inputTempPath, file.buffer);
       const scriptPath = path.join(__dirname, '../scripts/html_to_pdf.py');
-
-      await runPythonScript( [scriptPath, inputTempPath, outputTempPath]);
+      if (rawUrl) {
+        await runPythonScript([scriptPath, rawUrl, outputTempPath, '--url']);
+      } else if (file) {
+        await fs.promises.writeFile(inputTempPath, file.buffer);
+        await runPythonScript([scriptPath, inputTempPath, outputTempPath]);
+      }
 
       if (!fs.existsSync(outputTempPath)) {
         throw new Error('HTML to PDF script did not generate output file.');
@@ -1895,19 +1904,22 @@ router.post(
 
       const bytes = await fs.promises.readFile(outputTempPath);
       const base64 = Buffer.from(bytes).toString('base64');
+      const outName = rawUrl
+        ? `webpage_${rawUrl.replace(/^https?:\/\//i, '').replace(/[^a-zA-Z0-9.-]/g, '_').slice(0, 40)}.pdf`
+        : `converted_${(file?.originalname || 'page').replace(/\.[^/.]+$/, '')}.pdf`;
 
       res.status(200).json({
         success: true,
-        message: 'HTML converted to PDF successfully.',
+        message: 'HTML/URL converted to PDF successfully.',
         fileData: base64,
-        fileName: `converted_${file.originalname.replace(/\.[^/.]+$/, '')}.pdf`,
+        fileName: outName,
         downloadUrl: `data:application/pdf;base64,${base64}`,
       });
     } catch (error: any) {
       console.error('[HTML to PDF] Error:', error);
       res.status(500).json({
         error: 'Conversion Failed',
-        message: error.message || 'Could not convert HTML to PDF.',
+        message: error.message || 'Could not convert HTML/URL to PDF.',
       });
     } finally {
       if (fs.existsSync(inputTempPath)) fs.unlinkSync(inputTempPath);
@@ -2269,7 +2281,11 @@ router.post(
   upload.single('file'),
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const file = req.file;
-    const signatureText = req.body.signatureText || 'Signed by OmniPDF';
+    const signatureText = req.body.signatureText || 'OmniPDF User';
+    const signatureImage = req.body.signatureImage || '';
+    const signaturePosition = req.body.signaturePosition || 'bottom-right';
+    const signaturePages = req.body.signaturePages || 'last';
+    const includeDate = req.body.includeDate !== undefined ? String(req.body.includeDate) : 'true';
 
     if (!file) {
       res.status(400).json({ error: 'Bad Request', message: 'A PDF file is required.' });
@@ -2284,12 +2300,30 @@ router.post(
     const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
     const inputTempPath = path.join(tempDir, `input-${uniqueSuffix}.pdf`);
     const outputTempPath = path.join(tempDir, `output-${uniqueSuffix}.pdf`);
+    const sigImgTempPath = path.join(tempDir, `sig-${uniqueSuffix}.png`);
+    let hasSigImg = false;
 
     try {
       await fs.promises.writeFile(inputTempPath, file.buffer);
-      const scriptPath = path.join(__dirname, '../scripts/sign.py');
+      if (typeof signatureImage === 'string' && signatureImage.startsWith('data:image/')) {
+        const base64Part = signatureImage.split(',')[1];
+        if (base64Part) {
+          await fs.promises.writeFile(sigImgTempPath, Buffer.from(base64Part, 'base64'));
+          hasSigImg = true;
+        }
+      }
 
-      await runPythonScript( [scriptPath, inputTempPath, outputTempPath, signatureText]);
+      const scriptPath = path.join(__dirname, '../scripts/sign.py');
+      await runPythonScript([
+        scriptPath,
+        inputTempPath,
+        outputTempPath,
+        signatureText,
+        hasSigImg ? sigImgTempPath : '',
+        signaturePosition,
+        signaturePages,
+        includeDate,
+      ]);
 
       if (!fs.existsSync(outputTempPath)) {
         throw new Error('Sign script did not generate output file.');
@@ -2314,6 +2348,7 @@ router.post(
     } finally {
       if (fs.existsSync(inputTempPath)) fs.unlinkSync(inputTempPath);
       if (fs.existsSync(outputTempPath)) fs.unlinkSync(outputTempPath);
+      if (fs.existsSync(sigImgTempPath)) fs.unlinkSync(sigImgTempPath);
     }
   }
 );
@@ -2445,6 +2480,232 @@ router.post(
       if (fs.existsSync(path1)) fs.unlinkSync(path1);
       if (fs.existsSync(path2)) fs.unlinkSync(path2);
       if (fs.existsSync(reportPath)) fs.unlinkSync(reportPath);
+    }
+  }
+);
+
+// POST /api/tools/header-footer
+// ─────────────────────────────────────────────────────────────────────────────
+router.post(
+  '/header-footer',
+  upload.single('file'),
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const file = req.file;
+    const headerText = typeof req.body.headerText === 'string' ? req.body.headerText : '';
+    const footerText = typeof req.body.footerText === 'string' ? req.body.footerText : '';
+    const fontSize = String(req.body.fontSize || '10');
+
+    if (!file) {
+      res.status(400).json({ error: 'Bad Request', message: 'A PDF file is required.' });
+      return;
+    }
+
+    const tempDir = path.join(__dirname, '../../temp');
+    if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true });
+    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
+    const inputTempPath = path.join(tempDir, `input-${uniqueSuffix}.pdf`);
+    const outputTempPath = path.join(tempDir, `output-${uniqueSuffix}.pdf`);
+
+    try {
+      await fs.promises.writeFile(inputTempPath, file.buffer);
+      const scriptPath = path.join(__dirname, '../scripts/header_footer.py');
+      await runPythonScript([scriptPath, inputTempPath, outputTempPath, headerText, footerText, fontSize]);
+      const bytes = await fs.promises.readFile(outputTempPath);
+      const base64 = Buffer.from(bytes).toString('base64');
+      res.status(200).json({
+        success: true,
+        message: 'Header & Footer added successfully.',
+        fileData: base64,
+        fileName: `header_footer_${file.originalname || 'document.pdf'}`,
+        downloadUrl: `data:application/pdf;base64,${base64}`,
+      });
+    } catch (error: any) {
+      console.error('[Header & Footer] Error:', error);
+      res.status(500).json({ error: 'Header/Footer Failed', message: error.message || 'Could not add header/footer.' });
+    } finally {
+      if (fs.existsSync(inputTempPath)) fs.unlinkSync(inputTempPath);
+      if (fs.existsSync(outputTempPath)) fs.unlinkSync(outputTempPath);
+    }
+  }
+);
+
+// ─────────────────────────────────────────────────────────────────────────────
+// POST /api/tools/grayscale-pdf
+// ─────────────────────────────────────────────────────────────────────────────
+router.post(
+  '/grayscale-pdf',
+  upload.single('file'),
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const file = req.file;
+    if (!file) {
+      res.status(400).json({ error: 'Bad Request', message: 'A PDF file is required.' });
+      return;
+    }
+
+    const tempDir = path.join(__dirname, '../../temp');
+    if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true });
+    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
+    const inputTempPath = path.join(tempDir, `input-${uniqueSuffix}.pdf`);
+    const outputTempPath = path.join(tempDir, `output-${uniqueSuffix}.pdf`);
+
+    try {
+      await fs.promises.writeFile(inputTempPath, file.buffer);
+      const scriptPath = path.join(__dirname, '../scripts/grayscale_pdf.py');
+      await runPythonScript([scriptPath, inputTempPath, outputTempPath]);
+      const bytes = await fs.promises.readFile(outputTempPath);
+      const base64 = Buffer.from(bytes).toString('base64');
+      res.status(200).json({
+        success: true,
+        message: 'PDF converted to Grayscale successfully.',
+        fileData: base64,
+        fileName: `grayscale_${file.originalname || 'document.pdf'}`,
+        downloadUrl: `data:application/pdf;base64,${base64}`,
+      });
+    } catch (error: any) {
+      console.error('[Grayscale PDF] Error:', error);
+      res.status(500).json({ error: 'Grayscale Failed', message: error.message || 'Could not convert PDF to grayscale.' });
+    } finally {
+      if (fs.existsSync(inputTempPath)) fs.unlinkSync(inputTempPath);
+      if (fs.existsSync(outputTempPath)) fs.unlinkSync(outputTempPath);
+    }
+  }
+);
+
+// ─────────────────────────────────────────────────────────────────────────────
+// POST /api/tools/resize-pdf
+// ─────────────────────────────────────────────────────────────────────────────
+router.post(
+  '/resize-pdf',
+  upload.single('file'),
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const file = req.file;
+    const targetSize = typeof req.body.targetSize === 'string' ? req.body.targetSize : 'a4-portrait';
+    if (!file) {
+      res.status(400).json({ error: 'Bad Request', message: 'A PDF file is required.' });
+      return;
+    }
+
+    const tempDir = path.join(__dirname, '../../temp');
+    if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true });
+    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
+    const inputTempPath = path.join(tempDir, `input-${uniqueSuffix}.pdf`);
+    const outputTempPath = path.join(tempDir, `output-${uniqueSuffix}.pdf`);
+
+    try {
+      await fs.promises.writeFile(inputTempPath, file.buffer);
+      const scriptPath = path.join(__dirname, '../scripts/resize_pdf.py');
+      await runPythonScript([scriptPath, inputTempPath, outputTempPath, targetSize]);
+      const bytes = await fs.promises.readFile(outputTempPath);
+      const base64 = Buffer.from(bytes).toString('base64');
+      res.status(200).json({
+        success: true,
+        message: 'PDF resized successfully.',
+        fileData: base64,
+        fileName: `resized_${file.originalname || 'document.pdf'}`,
+        downloadUrl: `data:application/pdf;base64,${base64}`,
+      });
+    } catch (error: any) {
+      console.error('[Resize PDF] Error:', error);
+      res.status(500).json({ error: 'Resize Failed', message: error.message || 'Could not resize PDF.' });
+    } finally {
+      if (fs.existsSync(inputTempPath)) fs.unlinkSync(inputTempPath);
+      if (fs.existsSync(outputTempPath)) fs.unlinkSync(outputTempPath);
+    }
+  }
+);
+
+// ─────────────────────────────────────────────────────────────────────────────
+// POST /api/tools/translate-pdf
+// ─────────────────────────────────────────────────────────────────────────────
+router.post(
+  '/translate-pdf',
+  upload.single('file'),
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const file = req.file;
+    const apiKey = (req.headers['x-gemini-key'] as string) || (req.body.geminiKey as string) || '';
+    const targetLang = typeof req.body.targetLang === 'string' ? req.body.targetLang : 'Hindi';
+
+    if (!file) {
+      res.status(400).json({ error: 'Bad Request', message: 'A PDF file is required.' });
+      return;
+    }
+    if (!apiKey.trim()) {
+      res.status(400).json({ error: 'API Key Required', message: 'Please provide your Groq API key.' });
+      return;
+    }
+
+    const tempDir = path.join(__dirname, '../../temp');
+    if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true });
+    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
+    const inputTempPath = path.join(tempDir, `input-${uniqueSuffix}.pdf`);
+    const outputTempPath = path.join(tempDir, `output-${uniqueSuffix}.pdf`);
+
+    try {
+      await fs.promises.writeFile(inputTempPath, file.buffer);
+      const scriptPath = path.join(__dirname, '../scripts/translate_pdf.py');
+      await runPythonScript([scriptPath, inputTempPath, outputTempPath, apiKey.trim(), targetLang]);
+      const bytes = await fs.promises.readFile(outputTempPath);
+      const base64 = Buffer.from(bytes).toString('base64');
+      res.status(200).json({
+        success: true,
+        message: `PDF translated to ${targetLang} successfully.`,
+        fileData: base64,
+        fileName: `translated_${targetLang.toLowerCase()}_${file.originalname || 'document.pdf'}`,
+        downloadUrl: `data:application/pdf;base64,${base64}`,
+      });
+    } catch (error: any) {
+      console.error('[Translate PDF] Error:', error);
+      res.status(500).json({ error: 'Translation Failed', message: error.message || 'Could not translate PDF.' });
+    } finally {
+      if (fs.existsSync(inputTempPath)) fs.unlinkSync(inputTempPath);
+      if (fs.existsSync(outputTempPath)) fs.unlinkSync(outputTempPath);
+    }
+  }
+);
+
+// ─────────────────────────────────────────────────────────────────────────────
+// POST /api/tools/chat-pdf
+// ─────────────────────────────────────────────────────────────────────────────
+router.post(
+  '/chat-pdf',
+  upload.single('file'),
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const file = req.file;
+    const apiKey = (req.headers['x-gemini-key'] as string) || (req.body.geminiKey as string) || '';
+    const question = typeof req.body.question === 'string' ? req.body.question.trim() : '';
+
+    if (!file) {
+      res.status(400).json({ error: 'Bad Request', message: 'A PDF file is required.' });
+      return;
+    }
+    if (!apiKey.trim()) {
+      res.status(400).json({ error: 'API Key Required', message: 'Please provide your Groq API key.' });
+      return;
+    }
+    if (!question) {
+      res.status(400).json({ error: 'Bad Request', message: 'Please enter a question about the PDF.' });
+      return;
+    }
+
+    const tempDir = path.join(__dirname, '../../temp');
+    if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true });
+    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
+    const inputTempPath = path.join(tempDir, `input-${uniqueSuffix}.pdf`);
+
+    try {
+      await fs.promises.writeFile(inputTempPath, file.buffer);
+      const scriptPath = path.join(__dirname, '../scripts/chat_pdf.py');
+      const { stdout } = await runPythonScript([scriptPath, inputTempPath, apiKey.trim(), question]);
+      res.status(200).json({
+        success: true,
+        message: 'Answer generated successfully.',
+        summary: stdout.trim(),
+      });
+    } catch (error: any) {
+      console.error('[Chat with PDF] Error:', error);
+      res.status(500).json({ error: 'Chat Failed', message: error.message || 'Could not answer question.' });
+    } finally {
+      if (fs.existsSync(inputTempPath)) fs.unlinkSync(inputTempPath);
     }
   }
 );

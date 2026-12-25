@@ -10,6 +10,7 @@ const HEAVY_TOOLS = new Set([
   'pdf-to-powerpoint',
   'pdf-to-jpg',
   'pdf-to-pdfa',
+  'grayscale-pdf',
   'ocr',
   'compare',
 ]);
@@ -215,7 +216,7 @@ export const OmniPdfApi = {
   async runPdfTool(
     endpoint: string,
     token: string,
-    file: File,
+    file: File | null,
     options: Record<string, any> = {}
   ): Promise<ToolResult> {
     const headers = await getHeaders(token, true);
@@ -226,7 +227,9 @@ export const OmniPdfApi = {
       headers['x-gemini-model'] = options.geminiModel;
     }
     const formData = new FormData();
-    formData.append('file', file);
+    if (file) {
+      formData.append('file', file);
+    }
 
     Object.keys(options).forEach((key) => {
       if (options[key] !== undefined) {

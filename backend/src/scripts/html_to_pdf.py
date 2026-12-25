@@ -1,5 +1,7 @@
 import fitz
 import sys
+import re
+import urllib.request
 
 
 DEFAULT_A4_CSS = """
@@ -24,6 +26,8 @@ DEFAULT_A4_CSS = """
 
 
 def inject_base_css(raw_html: str) -> str:
+    # Strip <script> tags so MuPDF HTML parser stays clean
+    raw_html = re.sub(r"<script[\s\S]*?</script>", "", raw_html, flags=re.IGNORECASE)
     lower = raw_html.lower()
     head_idx = lower.find("<head>")
     if head_idx != -1:
@@ -36,26 +40,34 @@ def inject_base_css(raw_html: str) -> str:
     return f"<html><head>{DEFAULT_A4_CSS}</head><body>{raw_html}</body></html>"
 
 
-def html_to_pdf(input_path, output_path):
+def html_to_pdf(input_path_or_url, output_path, is_url=False):
     try:
-        with open(input_path, "r", encoding="utf-8", errors="replace") as f:
-            raw_html = f.read()
+        if is_url:
+            req = urllib.request.Request(
+                input_path_or_url,
+                headers={"User-Agent": "Mozilla/5.0 (compatible; OmniPDF/1.0)"},
+            )
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                raw_html = resp.read().decode("utf-8", errors="replace")
+        else:
+            with open(input_path_or_url, "r", encoding="utf-8", errors="replace") as f:
+                raw_html = f.read()
 
         styled_html = inject_base_css(raw_html)
         doc = fitz.open(stream=styled_html.encode("utf-8"), filetype="html")
-        # Force proper A4 Portrait (595 x 842 pt) layout
         doc.layout(rect=fitz.Rect(0, 0, 595, 842))
         pdf_bytes = doc.convert_to_pdf()
         with open(output_path, "wb") as f:
             f.write(pdf_bytes)
         doc.close()
     except Exception as e:
-        print(f"Error converting HTML to PDF: {e}", file=sys.stderr)
+        print(f"Error converting HTML/URL to PDF: {e}", file=sys.stderr)
         sys.exit(1)
 
 
 if __name__ == '__main__':
     if len(sys.argv) < 3:
-        print("Usage: python html_to_pdf.py <input_path> <output_path>", file=sys.stderr)
+        print("Usage: python html_to_pdf.py <input_path_or_url> <output_path> [--url]", file=sys.stderr)
         sys.exit(1)
-    html_to_pdf(sys.argv[1], sys.argv[2])
+    url_mode = len(sys.argv) > 3 and sys.argv[3] == "--url"
+    html_to_pdf(sys.argv[1], sys.argv[2], url_mode)

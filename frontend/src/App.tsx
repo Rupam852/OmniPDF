@@ -36,6 +36,11 @@ import {
   FolderZip20Regular,
   WeatherSunny20Regular,
   WeatherMoon20Regular,
+  Translate24Filled,
+  Chat24Filled,
+  DocumentHeader24Filled,
+  DarkTheme24Filled,
+  FullScreenMaximize24Filled,
 } from '@fluentui/react-icons';
 import { FileUploadZone } from './components/FileUploadZone';
 import { OmniPdfApi } from './services/api';
@@ -413,10 +418,51 @@ export default function App() {
     {
       id: 'ai-summarizer',
       name: 'AI Summarizer',
-      description: 'Quickly generate concise summaries from articles, paragraphs, and essays using Gemini.',
+      description: 'Quickly generate concise summaries from articles, paragraphs, and essays using AI.',
       category: 'intelligence',
       iconColor: '#6366f1',
       iconPath: <Sparkle24Filled />
+    },
+    {
+      id: 'translate-pdf',
+      name: 'Translate PDF',
+      description: 'Translate your PDF document into Hindi, Bengali, Spanish, French, and more with AI.',
+      category: 'intelligence',
+      iconColor: '#0ea5e9',
+      iconPath: <Translate24Filled />
+    },
+    {
+      id: 'chat-pdf',
+      name: 'Chat with PDF',
+      description: 'Ask any question about your PDF and get instant, accurate answers powered by AI.',
+      category: 'intelligence',
+      iconColor: '#8b5cf6',
+      iconPath: <Chat24Filled />
+    },
+    // New Utilities
+    {
+      id: 'header-footer',
+      name: 'Header & Footer',
+      description: 'Add custom page headers and footers with optional page numbering to every page.',
+      category: 'edit',
+      iconColor: '#0284c7',
+      iconPath: <DocumentHeader24Filled />
+    },
+    {
+      id: 'grayscale-pdf',
+      name: 'Grayscale PDF',
+      description: 'Convert color PDFs into crisp, print-ready Black & White / Grayscale documents.',
+      category: 'optimize',
+      iconColor: '#475569',
+      iconPath: <DarkTheme24Filled />
+    },
+    {
+      id: 'resize-pdf',
+      name: 'Resize to A4',
+      description: 'Standardize mixed-size PDF pages cleanly onto uniform A4 or Letter page sizes.',
+      category: 'edit',
+      iconColor: '#0d9488',
+      iconPath: <FullScreenMaximize24Filled />
     }
   ];
 
@@ -1174,8 +1220,20 @@ export default function App() {
         });
       }
 
+      // ── CHAT WITH PDF ────────────────────────────────────────────────────────
+      else if (selectedTool.id === 'chat-pdf') {
+        const result = await OmniPdfApi.runPdfTool('chat-pdf', '', files[0], options);
+        setProcessedResult({
+          toolName: selectedTool.name,
+          fileName: files[0].name,
+          summary: result.summary || 'No answer generated.',
+          successMessage: 'AI answered your question based on the PDF!',
+          actionText: 'Ask Another Question',
+        });
+      }
+
       // ── GENERIC PYTHON RUNNER TOOLS ──────────────────────────────────────────
-      else if (['word-to-pdf', 'powerpoint-to-pdf', 'excel-to-pdf', 'html-to-pdf', 'pdf-to-word', 'pdf-to-powerpoint', 'pdf-to-excel', 'pdf-to-pdfa', 'crop', 'pdf-forms', 'sign', 'redact'].includes(selectedTool.id)) {
+      else if (['word-to-pdf', 'powerpoint-to-pdf', 'excel-to-pdf', 'html-to-pdf', 'pdf-to-word', 'pdf-to-powerpoint', 'pdf-to-excel', 'pdf-to-pdfa', 'crop', 'pdf-forms', 'sign', 'redact', 'header-footer', 'grayscale-pdf', 'resize-pdf', 'translate-pdf'].includes(selectedTool.id)) {
         const endpoint = selectedTool.id;
 
         // Map clean output suffixes and mime types
@@ -1183,7 +1241,7 @@ export default function App() {
           'word-to-pdf': { suffix: '.pdf', mime: 'application/pdf', action: 'Download PDF', msg: 'Document converted to PDF successfully!' },
           'powerpoint-to-pdf': { suffix: '.pdf', mime: 'application/pdf', action: 'Download PDF', msg: 'Presentation converted to PDF successfully!' },
           'excel-to-pdf': { suffix: '.pdf', mime: 'application/pdf', action: 'Download PDF', msg: 'Spreadsheet converted to PDF successfully!' },
-          'html-to-pdf': { suffix: '.pdf', mime: 'application/pdf', action: 'Download PDF', msg: 'HTML converted to PDF successfully!' },
+          'html-to-pdf': { suffix: '.pdf', mime: 'application/pdf', action: 'Download PDF', msg: 'HTML/URL converted to PDF successfully!' },
           'pdf-to-word': { suffix: '.docx', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', action: 'Download Word Doc', msg: 'PDF converted to Word successfully!' },
           'pdf-to-powerpoint': { suffix: '.pptx', mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', action: 'Download PowerPoint', msg: 'PDF converted to PowerPoint successfully!' },
           'pdf-to-excel': { suffix: '.xlsx', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', action: 'Download Excel Workbook', msg: 'PDF converted to Excel successfully!' },
@@ -1192,10 +1250,24 @@ export default function App() {
           'pdf-forms': { suffix: '.pdf', mime: 'application/pdf', action: 'Download Flattened PDF', msg: 'Interactive PDF form fields flattened successfully!' },
           'sign': { suffix: '.pdf', mime: 'application/pdf', action: 'Download Signed PDF', msg: 'PDF signed successfully!' },
           'redact': { suffix: '.pdf', mime: 'application/pdf', action: 'Download Redacted PDF', msg: 'Selected text has been permanently redacted!' },
+          'header-footer': { suffix: '.pdf', mime: 'application/pdf', action: 'Download PDF', msg: 'Header & Footer added to PDF successfully!' },
+          'grayscale-pdf': { suffix: '.pdf', mime: 'application/pdf', action: 'Download Grayscale PDF', msg: 'PDF converted to Black & White / Grayscale successfully!' },
+          'resize-pdf': { suffix: '.pdf', mime: 'application/pdf', action: 'Download Resized PDF', msg: 'PDF pages resized cleanly!' },
+          'translate-pdf': { suffix: '.pdf', mime: 'application/pdf', action: 'Download Translated PDF', msg: 'PDF translated successfully!' },
         };
 
         const config = suffixMap[selectedTool.id];
         const processedList: { fileName: string; downloadUrl: string }[] = [];
+
+        if (endpoint === 'html-to-pdf' && files.length === 0 && options.url) {
+          const result = await OmniPdfApi.runPdfTool('html-to-pdf', '', null, options);
+          if (result.fileData) {
+            processedList.push({
+              fileName: result.fileName || 'webpage.pdf',
+              downloadUrl: base64ToBlobUrl(result.fileData, config.mime),
+            });
+          }
+        }
 
         for (const file of files) {
           const result = await OmniPdfApi.runPdfTool(endpoint, '', file, options);
@@ -1218,7 +1290,7 @@ export default function App() {
         if (processedList.length === 1) {
           setProcessedResult({
             toolName: selectedTool.name,
-            fileName: files[0].name,
+            fileName: files[0]?.name || options.url || 'webpage.html',
             downloadUrl: processedList[0].downloadUrl,
             fileNameToDownload: processedList[0].fileName,
             successMessage: config.msg,
@@ -2483,7 +2555,7 @@ export default function App() {
               allowMultiple={selectedTool.id !== 'split' && selectedTool.id !== 'organize-pdf'}
               isIntelligence={
                 selectedTool.category === 'intelligence' ||
-                ['ocr', 'pdf-to-word', 'pdf-to-powerpoint', 'pdf-to-excel'].includes(selectedTool.id)
+                ['ocr', 'pdf-to-word', 'pdf-to-powerpoint', 'pdf-to-excel', 'translate-pdf', 'chat-pdf'].includes(selectedTool.id)
               }
               acceptedMimeTypes={
                 selectedTool.id === 'jpg-to-pdf' || selectedTool.id === 'scan-to-pdf'

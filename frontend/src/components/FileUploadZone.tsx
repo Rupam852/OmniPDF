@@ -133,8 +133,32 @@ const TOOL_GUIDES: Record<string, string[]> = {
   ],
   'ai-summarizer': [
     'Upload your PDF document.',
-    'Enter your Google Gemini API Key and select your preferred summary format.',
+    'Enter your Groq API Key and select your preferred summary format.',
     'Click "Process & Download" to generate AI highlights and summary text.'
+  ],
+  'translate-pdf': [
+    'Upload your PDF document.',
+    'Enter your Groq API Key and pick the target language (e.g. Hindi, Bengali, Spanish).',
+    'Click "Process & Download" to generate your translated A4 PDF.'
+  ],
+  'chat-pdf': [
+    'Upload your PDF document.',
+    'Enter your Groq API Key and type any question about the document.',
+    'Click "Process & Download" to get an instant AI answer.'
+  ],
+  'header-footer': [
+    'Upload your PDF document.',
+    'Enter your header and/or footer text (use {page} and {total} for numbering).',
+    'Click "Process & Download" to apply them to every page.'
+  ],
+  'grayscale-pdf': [
+    'Upload your color PDF document.',
+    'Click "Process & Download" to convert all pages to crisp Black & White / Grayscale.'
+  ],
+  'resize-pdf': [
+    'Upload your PDF document.',
+    'Select your target uniform page size (A4 Portrait, A4 Landscape, or US Letter).',
+    'Click "Process & Download" to resize all pages cleanly.'
   ],
   'jpg-to-pdf': [
     'Upload one or more JPG/PNG images.',
@@ -223,9 +247,26 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
   const [cropRight, setCropRight] = useState<number>(10);
   const [cropBottom, setCropBottom] = useState<number>(10);
   // Sign
-  const [signatureText, setSignatureText] = useState<string>('Signed by OmniPDF User');
+  const [signatureMode, setSignatureMode] = useState<'draw' | 'type'>('draw');
+  const [signatureText, setSignatureText] = useState<string>('John Doe');
+  const [signatureInk, setSignatureInk] = useState<string>('#0F172A');
+  const [signatureDataUrl, setSignatureDataUrl] = useState<string>('');
+  const [hasDrawnSignature, setHasDrawnSignature] = useState<boolean>(false);
+  const [signaturePosition, setSignaturePosition] = useState<'bottom-right' | 'bottom-left' | 'bottom-center'>('bottom-right');
+  const [signaturePages, setSignaturePages] = useState<'last' | 'first' | 'all'>('last');
+  const [includeSignDate, setIncludeSignDate] = useState<boolean>(true);
+  const sigCanvasRef = useRef<HTMLCanvasElement>(null);
+  const isDrawingSigRef = useRef<boolean>(false);
   // Redact
   const [redactTerm, setRedactTerm] = useState<string>('');
+  // New tools (Header/Footer, Resize, Translate, Chat, URL-to-PDF)
+  const [headerText, setHeaderText] = useState<string>('');
+  const [footerText, setFooterText] = useState<string>('Page {page} of {total}');
+  const [hfFontSize, setHfFontSize] = useState<number>(10);
+  const [targetPageSize, setTargetPageSize] = useState<string>('a4-portrait');
+  const [translateLang, setTranslateLang] = useState<string>('Hindi');
+  const [chatQuestion, setChatQuestion] = useState<string>('');
+  const [htmlUrl, setHtmlUrl] = useState<string>('');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -719,7 +760,7 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
   }, [errorMessage, showPreview, showApiHelpModal]);
 
   const handleTriggerProcess = async () => {
-    if (files.length === 0) {
+    if (files.length === 0 && !(toolId === 'html-to-pdf' && htmlUrl.trim())) {
       setErrorMessage('Please select at least one file to process.');
       return;
     }
@@ -889,14 +930,28 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
       setErrorMessage('Please enter a password of at least 4 characters to protect this PDF.');
       return;
     }
-    if (toolId === 'sign' && !signatureText.trim()) {
-      setErrorMessage('Please enter your signature text before signing.');
-      return;
+    if (toolId === 'sign') {
+      if (signatureMode === 'draw' && !hasDrawnSignature) {
+        setErrorMessage('Please draw your signature on the pad (or switch to Type Signature).');
+        return;
+      }
+      if (!signatureText.trim()) {
+        setErrorMessage('Please enter your signer name before signing.');
+        return;
+      }
     }
 
-    const isAiRequired = ['ocr', 'ai-summarizer'].includes(toolId);
+    const isAiRequired = ['ocr', 'ai-summarizer', 'translate-pdf', 'chat-pdf'].includes(toolId);
     if (isAiRequired && !geminiKey.trim()) {
       setErrorMessage('A Groq API key must be provided to use this tool. Click the "?" help icon to see how to get one.');
+      return;
+    }
+    if (toolId === 'chat-pdf' && !chatQuestion.trim()) {
+      setErrorMessage('Please enter a question about your PDF.');
+      return;
+    }
+    if (toolId === 'header-footer' && !headerText.trim() && !footerText.trim()) {
+      setErrorMessage('Please enter at least a Header or Footer text.');
       return;
     }
 
@@ -973,9 +1028,24 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
         left: cropLeft, top: cropTop, right: cropRight, bottom: cropBottom,
         // Sign
         signatureText,
+        signatureImage: signatureMode === 'draw' ? signatureDataUrl : '',
+        signaturePosition,
+        signaturePages,
+        includeDate: includeSignDate ? 'true' : 'false',
         // Redact
         term: redactTerm,
+        // Header & Footer / Resize / Translate / Chat / URL
+        headerText,
+        footerText,
+        fontSize: hfFontSize,
+        targetLang: translateLang,
+        question: chatQuestion,
+        url: htmlUrl.trim(),
       };
+
+      if (toolId === 'resize-pdf') {
+        options.targetSize = targetPageSize;
+      }
 
       // For extract-pages, we forward extractPageRanges as pageRanges
       if (toolId === 'extract-pages') {
@@ -1204,6 +1274,30 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
               </button>
             )}
           </div>
+          {toolId === 'html-to-pdf' && (
+            <div className="setting-group" style={{ marginTop: '16px', padding: '14px', borderRadius: '10px', border: '1px solid var(--colorNeutralStroke2)', background: 'var(--colorNeutralBackground2)' }}>
+              <label className="setting-label">Or Convert Website URL to PDF:</label>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                <input
+                  type="url"
+                  placeholder="https://example.com"
+                  value={htmlUrl}
+                  onChange={(e) => setHtmlUrl(e.target.value)}
+                  className="setting-input"
+                  style={{ flex: 1, minWidth: '220px' }}
+                />
+                <button
+                  type="button"
+                  onClick={handleTriggerProcess}
+                  disabled={!htmlUrl.trim() || isProcessing}
+                  className="process-btn"
+                  style={{ width: 'auto', padding: '0 18px', marginTop: 0 }}
+                >
+                  {isProcessing ? 'Converting...' : 'Convert URL'}
+                </button>
+              </div>
+            </div>
+          )}
           {renderGuide()}
         </>
       ) : (
@@ -2180,16 +2274,207 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
 
                 {/* SIGN options */}
                 {toolId === 'sign' && (
-                  <div className="setting-group">
-                    <label className="setting-label">Signature Text (Typed Name):</label>
-                    <input
-                      type="text"
-                      placeholder="e.g. John Doe"
-                      value={signatureText}
-                      onChange={(e) => setSignatureText(e.target.value)}
-                      className="setting-input"
-                      id="signature-text-input"
-                    />
+                  <div className="setting-group" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                      <button
+                        type="button"
+                        onClick={() => setSignatureMode('draw')}
+                        style={{
+                          padding: '8px 10px',
+                          borderRadius: '6px',
+                          border: `1px solid ${signatureMode === 'draw' ? 'var(--colorBrandForeground1)' : 'var(--colorNeutralStroke1)'}`,
+                          background: signatureMode === 'draw' ? 'var(--colorBrandBackground2)' : 'transparent',
+                          color: signatureMode === 'draw' ? 'var(--colorBrandForeground1)' : 'var(--colorNeutralForeground1)',
+                          fontWeight: 600,
+                          fontSize: '13px',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Draw Signature
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSignatureMode('type')}
+                        style={{
+                          padding: '8px 10px',
+                          borderRadius: '6px',
+                          border: `1px solid ${signatureMode === 'type' ? 'var(--colorBrandForeground1)' : 'var(--colorNeutralStroke1)'}`,
+                          background: signatureMode === 'type' ? 'var(--colorBrandBackground2)' : 'transparent',
+                          color: signatureMode === 'type' ? 'var(--colorBrandForeground1)' : 'var(--colorNeutralForeground1)',
+                          fontWeight: 600,
+                          fontSize: '13px',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Type Signature
+                      </button>
+                    </div>
+
+                    {signatureMode === 'draw' && (
+                      <div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                          <span className="setting-label" style={{ margin: 0 }}>Draw on pad:</span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            {['#0F172A', '#1D4ED8'].map((ink) => (
+                              <button
+                                key={ink}
+                                type="button"
+                                onClick={() => setSignatureInk(ink)}
+                                aria-label={`Ink ${ink}`}
+                                style={{
+                                  width: '18px',
+                                  height: '18px',
+                                  borderRadius: '50%',
+                                  backgroundColor: ink,
+                                  border: signatureInk === ink ? '2px solid var(--colorBrandForeground1)' : '1px solid var(--colorNeutralStroke1)',
+                                  cursor: 'pointer',
+                                  padding: 0,
+                                }}
+                              />
+                            ))}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const c = sigCanvasRef.current;
+                                if (c) c.getContext('2d')?.clearRect(0, 0, c.width, c.height);
+                                setHasDrawnSignature(false);
+                                setSignatureDataUrl('');
+                              }}
+                              style={{
+                                fontSize: '12px',
+                                padding: '3px 8px',
+                                borderRadius: '4px',
+                                border: '1px solid var(--colorNeutralStroke1)',
+                                background: 'transparent',
+                                color: 'var(--colorNeutralForeground2)',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              Clear
+                            </button>
+                          </div>
+                        </div>
+                        <canvas
+                          ref={sigCanvasRef}
+                          width={340}
+                          height={110}
+                          style={{
+                            width: '100%',
+                            height: '110px',
+                            background: '#ffffff',
+                            border: '1px dashed var(--colorNeutralStroke1)',
+                            borderRadius: '8px',
+                            touchAction: 'none',
+                            cursor: 'crosshair',
+                            display: 'block',
+                          }}
+                          onPointerDown={(e) => {
+                            const c = sigCanvasRef.current;
+                            if (!c) return;
+                            const ctx = c.getContext('2d');
+                            if (!ctx) return;
+                            const rect = c.getBoundingClientRect();
+                            const scaleX = c.width / rect.width;
+                            const scaleY = c.height / rect.height;
+                            ctx.strokeStyle = signatureInk;
+                            ctx.lineWidth = 2.4;
+                            ctx.lineCap = 'round';
+                            ctx.lineJoin = 'round';
+                            ctx.beginPath();
+                            ctx.moveTo((e.clientX - rect.left) * scaleX, (e.clientY - rect.top) * scaleY);
+                            isDrawingSigRef.current = true;
+                            setHasDrawnSignature(true);
+                            e.currentTarget.setPointerCapture(e.pointerId);
+                          }}
+                          onPointerMove={(e) => {
+                            if (!isDrawingSigRef.current) return;
+                            const c = sigCanvasRef.current;
+                            if (!c) return;
+                            const ctx = c.getContext('2d');
+                            if (!ctx) return;
+                            const rect = c.getBoundingClientRect();
+                            const scaleX = c.width / rect.width;
+                            const scaleY = c.height / rect.height;
+                            ctx.lineTo((e.clientX - rect.left) * scaleX, (e.clientY - rect.top) * scaleY);
+                            ctx.stroke();
+                          }}
+                          onPointerUp={() => {
+                            if (!isDrawingSigRef.current) return;
+                            isDrawingSigRef.current = false;
+                            const c = sigCanvasRef.current;
+                            if (c) {
+                              setSignatureDataUrl(c.toDataURL('image/png'));
+                            }
+                          }}
+                        />
+                      </div>
+                    )}
+
+                    <div>
+                      <label className="setting-label">Signer Name:</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. John Doe"
+                        value={signatureText}
+                        onChange={(e) => setSignatureText(e.target.value)}
+                        className="setting-input"
+                        id="signature-text-input"
+                      />
+                    </div>
+
+                    {signatureMode === 'type' && signatureText.trim() && (
+                      <div
+                        style={{
+                          padding: '10px 14px',
+                          background: '#ffffff',
+                          color: '#0F172A',
+                          borderRadius: '8px',
+                          border: '1px solid var(--colorNeutralStroke2)',
+                          textAlign: 'center',
+                          fontFamily: "'Brush Script MT', 'Segoe Script', Georgia, serif",
+                          fontStyle: 'italic',
+                          fontSize: '22px',
+                        }}
+                      >
+                        {signatureText}
+                      </div>
+                    )}
+
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                      <div>
+                        <label className="setting-label">Position:</label>
+                        <select
+                          className="setting-input"
+                          value={signaturePosition}
+                          onChange={(e) => setSignaturePosition(e.target.value as 'bottom-right' | 'bottom-left' | 'bottom-center')}
+                        >
+                          <option value="bottom-right">Bottom Right</option>
+                          <option value="bottom-center">Bottom Center</option>
+                          <option value="bottom-left">Bottom Left</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="setting-label">Apply To:</label>
+                        <select
+                          className="setting-input"
+                          value={signaturePages}
+                          onChange={(e) => setSignaturePages(e.target.value as 'last' | 'first' | 'all')}
+                        >
+                          <option value="last">Last Page</option>
+                          <option value="first">First Page</option>
+                          <option value="all">All Pages</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={includeSignDate}
+                        onChange={(e) => setIncludeSignDate(e.target.checked)}
+                      />
+                      <span>Include signing date stamp</span>
+                    </label>
                   </div>
                 )}
 
@@ -2204,6 +2489,96 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
                       onChange={(e) => setRedactTerm(e.target.value)}
                       className="setting-input"
                       id="redact-term-input"
+                    />
+                  </div>
+                )}
+
+                {/* HEADER & FOOTER options */}
+                {toolId === 'header-footer' && (
+                  <div className="setting-group" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                    <div>
+                      <label className="setting-label">Header Text (optional):</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Confidential Document"
+                        value={headerText}
+                        onChange={(e) => setHeaderText(e.target.value)}
+                        className="setting-input"
+                      />
+                    </div>
+                    <div>
+                      <label className="setting-label">Footer Text (supports {'{page}'} and {'{total}'}):</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Page {page} of {total}"
+                        value={footerText}
+                        onChange={(e) => setFooterText(e.target.value)}
+                        className="setting-input"
+                      />
+                    </div>
+                    <div>
+                      <label className="setting-label">Font Size (pt):</label>
+                      <input
+                        type="number"
+                        min={7}
+                        max={18}
+                        value={hfFontSize}
+                        onChange={(e) => setHfFontSize(Number(e.target.value) || 10)}
+                        className="setting-input"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* RESIZE TO A4 options */}
+                {toolId === 'resize-pdf' && (
+                  <div className="setting-group">
+                    <label className="setting-label">Target Page Size:</label>
+                    <select
+                      className="setting-input"
+                      value={targetPageSize}
+                      onChange={(e) => setTargetPageSize(e.target.value)}
+                    >
+                      <option value="a4-portrait">A4 Portrait (595 x 842 pt)</option>
+                      <option value="a4-landscape">A4 Landscape (842 x 595 pt)</option>
+                      <option value="letter-portrait">US Letter Portrait</option>
+                      <option value="letter-landscape">US Letter Landscape</option>
+                    </select>
+                  </div>
+                )}
+
+                {/* TRANSLATE PDF options */}
+                {toolId === 'translate-pdf' && (
+                  <div className="setting-group">
+                    <label className="setting-label">Target Language:</label>
+                    <select
+                      className="setting-input"
+                      value={translateLang}
+                      onChange={(e) => setTranslateLang(e.target.value)}
+                    >
+                      <option value="Hindi">Hindi</option>
+                      <option value="Bengali">Bengali</option>
+                      <option value="English">English</option>
+                      <option value="Spanish">Spanish</option>
+                      <option value="French">French</option>
+                      <option value="German">German</option>
+                      <option value="Arabic">Arabic</option>
+                      <option value="Japanese">Japanese</option>
+                    </select>
+                  </div>
+                )}
+
+                {/* CHAT WITH PDF options */}
+                {toolId === 'chat-pdf' && (
+                  <div className="setting-group">
+                    <label className="setting-label">Ask a Question about this PDF:</label>
+                    <textarea
+                      rows={3}
+                      placeholder="e.g. What are the key takeaways or payment terms in this PDF?"
+                      value={chatQuestion}
+                      onChange={(e) => setChatQuestion(e.target.value)}
+                      className="setting-input"
+                      style={{ resize: 'vertical', minHeight: '72px' }}
                     />
                   </div>
                 )}
