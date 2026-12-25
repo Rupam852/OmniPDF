@@ -116,33 +116,136 @@ void main() async {
   runApp(const OmniPdfApp());
 }
 
-class OmniPdfApp extends StatelessWidget {
+// ─── Hybrid Backend Routing (Render = Lightweight, InstaBox = Heavy) ───────
+const String kRenderBaseUrl = 'https://omnipdf-backed.onrender.com/api';
+const String kInstaBoxBaseUrl = 'https://5000-agrkxurturazsr3vw7m74zkg6i.instabox.tech/api';
+
+const Set<String> kHeavyTools = {
+  'word-to-pdf',
+  'pdf-to-word',
+  'excel-to-pdf',
+  'powerpoint-to-pdf',
+  'pdf-to-excel',
+  'pdf-to-powerpoint',
+  'pdf-to-jpg',
+  'pdf-to-pdfa',
+  'grayscale-pdf',
+  'ocr',
+  'compare',
+};
+
+String getBackendBaseUrl(String toolId) {
+  return kHeavyTools.contains(toolId) ? kInstaBoxBaseUrl : kRenderBaseUrl;
+}
+
+Future<Map<String, dynamic>> checkBackendStatus(String toolId) async {
+  final baseUrl = getBackendBaseUrl(toolId);
+  try {
+    final res = await http
+        .get(Uri.parse('$baseUrl/status'))
+        .timeout(const Duration(milliseconds: 4500));
+    if (res.statusCode != 200) {
+      final isWaking = [429, 502, 503, 504].contains(res.statusCode);
+      return {'waking': isWaking, 'busy': false, 'activeJobs': 0};
+    }
+    final data = jsonDecode(res.body);
+    return {
+      'waking': false,
+      'busy': data['busy'] == true,
+      'activeJobs': (data['activeJobs'] ?? 0) as int,
+    };
+  } catch (_) {
+    return {'waking': true, 'busy': false, 'activeJobs': 0};
+  }
+}
+
+class OmniPdfApp extends StatefulWidget {
   const OmniPdfApp({super.key});
+
+  @override
+  State<OmniPdfApp> createState() => _OmniPdfAppState();
+}
+
+class _OmniPdfAppState extends State<OmniPdfApp> {
+  ThemeMode _themeMode = ThemeMode.dark;
+
+  void _toggleTheme() {
+    setState(() {
+      _themeMode = _themeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
+    });
+  }
+
+  ThemeData _buildM3Theme(Brightness brightness) {
+    final colorScheme = ColorScheme.fromSeed(
+      seedColor: const Color(0xFF2563EB),
+      brightness: brightness,
+    );
+    return ThemeData(
+      useMaterial3: true,
+      colorScheme: colorScheme,
+      scaffoldBackgroundColor: colorScheme.surface,
+      fontFamily: 'Roboto',
+      appBarTheme: AppBarTheme(
+        backgroundColor: colorScheme.surface,
+        foregroundColor: colorScheme.onSurface,
+        elevation: 0,
+        scrolledUnderElevation: 2,
+        centerTitle: false,
+      ),
+      cardTheme: CardThemeData(
+        color: colorScheme.surfaceContainerLow,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.6)),
+        ),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: colorScheme.outlineVariant),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: colorScheme.outlineVariant),
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'OmniPDF',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        brightness: Brightness.dark,
-        scaffoldBackgroundColor: const Color(0xFF080D1A),
-        primaryColor: const Color(0xFF3B82F6),
-        colorScheme: const ColorScheme.dark(
-          primary: Color(0xFF3B82F6),
-          secondary: Color(0xFF1D4ED8),
-          surface: Color(0xFF080D1A),
-        ),
-        fontFamily: 'Roboto',
-        useMaterial3: true,
+      themeMode: _themeMode,
+      theme: _buildM3Theme(Brightness.light),
+      darkTheme: _buildM3Theme(Brightness.dark),
+      home: DashboardScreen(
+        isDarkMode: _themeMode == ThemeMode.dark,
+        onToggleTheme: _toggleTheme,
       ),
-      home: const DashboardScreen(),
     );
   }
 }
 
 class DashboardScreen extends StatefulWidget {
-  const DashboardScreen({super.key});
+  final bool isDarkMode;
+  final VoidCallback onToggleTheme;
+
+  const DashboardScreen({
+    super.key,
+    required this.isDarkMode,
+    required this.onToggleTheme,
+  });
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
@@ -152,6 +255,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   bool _isSearching = false;
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
+  String _selectedCategory = 'All';
+  int _navIndex = 0;
 
   @override
   void initState() {
@@ -370,21 +475,76 @@ class _DashboardScreenState extends State<DashboardScreen> {
       'color': const Color(0xFF6366F1),
       'icon': FluentIcons.document_split_hint_24_filled,
     },
+    {
+      'id': 'translate-pdf',
+      'name': 'Translate PDF',
+      'desc': 'Translate PDF to Hindi, Bengali, Spanish & more.',
+      'color': const Color(0xFF0EA5E9),
+      'icon': FluentIcons.translate_24_filled,
+    },
+    {
+      'id': 'chat-pdf',
+      'name': 'Chat with PDF',
+      'desc': 'Ask questions about your PDF using AI.',
+      'color': const Color(0xFF8B5CF6),
+      'icon': FluentIcons.chat_24_filled,
+    },
+    {
+      'id': 'header-footer',
+      'name': 'Header & Footer',
+      'desc': 'Add custom headers and footers on every page.',
+      'color': const Color(0xFF0284C7),
+      'icon': FluentIcons.document_header_24_filled,
+    },
+    {
+      'id': 'grayscale-pdf',
+      'name': 'Grayscale PDF',
+      'desc': 'Convert color PDFs to print-ready B&W.',
+      'color': const Color(0xFF475569),
+      'icon': FluentIcons.dark_theme_24_filled,
+    },
+    {
+      'id': 'resize-pdf',
+      'name': 'Resize to A4',
+      'desc': 'Standardize pages to uniform A4 or Letter.',
+      'color': const Color(0xFF0D9488),
+      'icon': FluentIcons.full_screen_maximize_24_filled,
+    },
   ];
+
+  String _getToolCategory(String id) {
+    if (['merge', 'split', 'remove-pages', 'extract-pages', 'organize-pdf', 'scan-to-pdf'].contains(id)) {
+      return 'Organize';
+    }
+    if (['jpg-to-pdf', 'word-to-pdf', 'powerpoint-to-pdf', 'excel-to-pdf', 'html-to-pdf', 'pdf-to-jpg', 'pdf-to-word', 'pdf-to-powerpoint', 'pdf-to-excel', 'pdf-to-pdfa'].contains(id)) {
+      return 'Convert';
+    }
+    if (['protect', 'unlock', 'redact', 'compare'].contains(id)) {
+      return 'Security';
+    }
+    if (['ai_summarizer', 'ocr', 'translate-pdf', 'chat-pdf'].contains(id)) {
+      return 'AI';
+    }
+    return 'Edit & Sign';
+  }
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final categories = ['All', 'Organize', 'Convert', 'Edit & Sign', 'Security', 'AI'];
+
     return Scaffold(
       appBar: AppBar(
         title: _isSearching
             ? TextField(
                 controller: _searchController,
                 autofocus: true,
-                style: const TextStyle(color: Colors.white, fontSize: 16),
-                decoration: const InputDecoration(
+                style: TextStyle(color: cs.onSurface, fontSize: 16),
+                decoration: InputDecoration(
                   hintText: 'Search tools...',
-                  hintStyle: TextStyle(color: Colors.grey),
+                  hintStyle: TextStyle(color: cs.onSurfaceVariant),
                   border: InputBorder.none,
+                  filled: false,
                 ),
                 onChanged: (val) {
                   setState(() {
@@ -392,16 +552,28 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   });
                 },
               )
-            : const Text(
-                'OmniPDF',
-                style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
+            : Row(
+                children: [
+                  Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      color: cs.primaryContainer,
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    child: Icon(FluentIcons.document_pdf_24_filled, size: 18, color: cs.onPrimaryContainer),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    'OmniPDF',
+                    style: TextStyle(fontWeight: FontWeight.w700, color: cs.onSurface),
+                  ),
+                ],
               ),
-        backgroundColor: const Color(0xFF0B1329),
-        elevation: 0,
         actions: [
           if (_isSearching)
             IconButton(
-              icon: const Icon(Icons.clear, color: Colors.grey),
+              icon: const Icon(Icons.clear),
               onPressed: () {
                 _searchController.clear();
                 setState(() {
@@ -410,7 +582,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               },
             ),
           IconButton(
-            icon: Icon(_isSearching ? Icons.close : Icons.search, color: Colors.blueAccent),
+            icon: Icon(_isSearching ? Icons.close : Icons.search),
             onPressed: () {
               setState(() {
                 _isSearching = !_isSearching;
@@ -422,13 +594,42 @@ class _DashboardScreenState extends State<DashboardScreen> {
             },
           ),
           IconButton(
-            icon: const Icon(Icons.settings, color: Colors.blueAccent),
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (context) => const SettingsScreen()),
-              );
-            },
+            tooltip: widget.isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode',
+            icon: Icon(widget.isDarkMode ? Icons.light_mode_outlined : Icons.dark_mode_outlined),
+            onPressed: widget.onToggleTheme,
+          ),
+        ],
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _navIndex,
+        onDestinationSelected: (idx) {
+          if (idx == 2) {
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (context) => const SettingsScreen()),
+            );
+            return;
+          }
+          setState(() {
+            _navIndex = idx;
+            _selectedCategory = idx == 1 ? 'AI' : 'All';
+          });
+        },
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.grid_view_outlined),
+            selectedIcon: Icon(Icons.grid_view_rounded),
+            label: 'Tools',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.auto_awesome_outlined),
+            selectedIcon: Icon(Icons.auto_awesome),
+            label: 'AI Suite',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.settings_outlined),
+            selectedIcon: Icon(Icons.settings),
+            label: 'Settings',
           ),
         ],
       ),
@@ -439,39 +640,62 @@ class _DashboardScreenState extends State<DashboardScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const SizedBox(height: 10),
-                const Text(
-                  'Every tool you need to work with PDFs',
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white,
+                Text(
+                  _navIndex == 1 ? 'AI PDF Intelligence' : 'Every PDF tool you need',
+                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: cs.onSurface,
+                      ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  _navIndex == 1
+                      ? 'Summarize, translate, OCR, or chat with any PDF'
+                      : 'Fast, modular tools powered by Material 3',
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
+                ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  height: 40,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: categories.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 8),
+                    itemBuilder: (context, idx) {
+                      final cat = categories[idx];
+                      final selected = _selectedCategory == cat;
+                      return FilterChip(
+                        label: Text(cat),
+                        selected: selected,
+                        onSelected: (_) {
+                          setState(() {
+                            _selectedCategory = cat;
+                            _navIndex = cat == 'AI' ? 1 : 0;
+                          });
+                        },
+                      );
+                    },
                   ),
                 ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Select any modular utility below to start processing:',
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: Colors.grey,
-                  ),
-                ),
-                const SizedBox(height: 24),
+                const SizedBox(height: 18),
                 LayoutBuilder(
                   builder: (context, constraints) {
                     final double screenWidth = constraints.maxWidth;
                     final double textScale = MediaQuery.of(context).textScaler.scale(1.0);
                     final int crossAxisCount = screenWidth > 900 ? 4 : (screenWidth > 600 ? 3 : 2);
-                    final double totalSpacing = (crossAxisCount - 1) * 14.0;
+                    final double totalSpacing = (crossAxisCount - 1) * 12.0;
                     final double cellWidth = (screenWidth - totalSpacing) / crossAxisCount;
-                    // Safe dynamic aspect ratio calculation based on width and text scaling
-                    final double childAspectRatio = (cellWidth / (115 + 58 * textScale)).clamp(0.70, 1.25);
+                    final double childAspectRatio = (cellWidth / (112 + 54 * textScale)).clamp(0.72, 1.25);
 
                     final filteredTools = _tools.where((tool) {
                       final name = (tool['name'] as String).toLowerCase();
                       final desc = (tool['desc'] as String).toLowerCase();
                       final query = _searchQuery.toLowerCase();
-                      return name.contains(query) || desc.contains(query);
+                      final matchesSearch = name.contains(query) || desc.contains(query);
+                      final matchesCat = _selectedCategory == 'All' || _getToolCategory(tool['id'] as String) == _selectedCategory;
+                      return matchesSearch && matchesCat;
                     }).toList();
 
                     if (filteredTools.isEmpty) {
@@ -481,120 +705,89 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Icon(Icons.search_off_rounded, size: 64, color: Colors.grey.withValues(alpha: 0.5)),
+                              Icon(Icons.search_off_rounded, size: 64, color: cs.onSurfaceVariant.withValues(alpha: 0.5)),
                               const SizedBox(height: 16),
                               Text(
                                 'No tools found matching "$_searchQuery"',
-                                style: const TextStyle(color: Colors.grey, fontSize: 14),
+                                style: TextStyle(color: cs.onSurfaceVariant, fontSize: 14),
                               ),
                             ],
                           ),
                         ),
                       );
                     }
-  
+
                     return GridView.builder(
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
                       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: crossAxisCount,
-                        crossAxisSpacing: 14,
-                        mainAxisSpacing: 14,
+                        crossAxisSpacing: 12,
+                        mainAxisSpacing: 12,
                         childAspectRatio: childAspectRatio,
                       ),
                       itemCount: filteredTools.length,
                       itemBuilder: (context, index) {
                         final tool = filteredTools[index];
-                        return Container(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              colors: [
-                                const Color(0xFF0F172A).withValues(alpha: 0.9),
-                                const Color(0xFF0B1329).withValues(alpha: 0.95),
-                              ],
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                            ),
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
-                            boxShadow: [
-                              BoxShadow(
-                                color: (tool['color'] as Color).withValues(alpha: 0.04),
-                                blurRadius: 12,
-                                spreadRadius: 1,
-                                offset: const Offset(0, 4),
-                              ),
-                            ],
-                          ),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(20),
-                            child: Material(
-                              color: Colors.transparent,
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(20),
-                                onTap: () {
-                                  Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (context) => ToolRunnerScreen(tool: tool),
-                                    ),
-                                  );
-                                },
-                                child: Padding(
-                                  padding: const EdgeInsets.all(16.0),
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Container(
-                                        padding: const EdgeInsets.all(10),
-                                        decoration: BoxDecoration(
-                                          color: (tool['color'] as Color).withValues(alpha: 0.12),
-                                          borderRadius: BorderRadius.circular(10),
-                                          boxShadow: [
-                                            BoxShadow(
-                                              color: (tool['color'] as Color).withValues(alpha: 0.1),
-                                              blurRadius: 8,
-                                              spreadRadius: 1,
-                                            )
-                                          ]
-                                        ),
-                                        child: Icon(
-                                          tool['icon'],
-                                          color: tool['color'],
-                                          size: 26,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 12),
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          mainAxisAlignment: MainAxisAlignment.end,
-                                          children: [
-                                            Text(
-                                              tool['name'],
-                                              style: const TextStyle(
-                                                  fontSize: 15,
-                                                  fontWeight: FontWeight.bold,
-                                                  color: Colors.white),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                            const SizedBox(height: 4),
-                                            Text(
-                                              tool['desc'],
-                                              maxLines: 2,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                fontSize: 11,
-                                                color: Colors.grey,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
-                                  ),
+                        final Color accent = tool['color'] as Color;
+                        return Card(
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            onTap: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (context) => ToolRunnerScreen(tool: tool),
                                 ),
+                              );
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.all(14.0),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.all(10),
+                                    decoration: BoxDecoration(
+                                      color: accent.withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Icon(
+                                      tool['icon'],
+                                      color: accent,
+                                      size: 24,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      mainAxisAlignment: MainAxisAlignment.end,
+                                      children: [
+                                        Text(
+                                          tool['name'],
+                                          style: TextStyle(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w600,
+                                            color: cs.onSurface,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                        const SizedBox(height: 3),
+                                        Text(
+                                          tool['desc'],
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            color: cs.onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
@@ -603,7 +796,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     );
                   },
                 ),
-                const SizedBox(height: 32),
+                const SizedBox(height: 24),
               ],
             ),
           ),
@@ -685,6 +878,17 @@ class _ToolRunnerScreenState extends State<ToolRunnerScreen> {
   late final TextEditingController _cropBottomController;
   late final TextEditingController _signatureTextController;
   late final TextEditingController _redactTermController;
+  late final TextEditingController _headerTextController;
+  late final TextEditingController _footerTextController;
+  late final TextEditingController _hfFontSizeController;
+  late final TextEditingController _chatQuestionController;
+  late final TextEditingController _htmlUrlController;
+
+  String _signPosition = 'bottom-right';
+  String _signPages = 'last';
+  bool _signIncludeDate = true;
+  String _resizeTargetSize = 'a4-portrait';
+  String _translateLang = 'Hindi';
 
   double _compressionPercent = 50.0;
   String _splitMode = 'all'; // 'all', 'half', 'range'
@@ -723,6 +927,14 @@ class _ToolRunnerScreenState extends State<ToolRunnerScreen> {
     _cropBottomController = TextEditingController(text: '10');
     _signatureTextController = TextEditingController(text: 'Signed by OmniPDF');
     _redactTermController = TextEditingController();
+    _headerTextController = TextEditingController();
+    _footerTextController = TextEditingController(text: 'Page {page} of {total}');
+    _hfFontSizeController = TextEditingController(text: '10');
+    _chatQuestionController = TextEditingController();
+    _htmlUrlController = TextEditingController();
+
+    // Silently warm up target server (Render or InstaBox)
+    checkBackendStatus(widget.tool['id']);
 
     // Auto-expand options panel for tools that have required or key settings
     const toolsWithSettings = [
@@ -730,6 +942,7 @@ class _ToolRunnerScreenState extends State<ToolRunnerScreen> {
       'rotate', 'remove-pages', 'extract-pages', 'organize-pdf', 'crop',
       'sign', 'redact', 'ai_summarizer', 'ocr',
       'pdf-to-word', 'pdf-to-powerpoint', 'pdf-to-excel',
+      'header-footer', 'resize-pdf', 'translate-pdf', 'chat-pdf',
     ];
     if (toolsWithSettings.contains(widget.tool['id'])) {
       _isOptionsExpanded = true;
@@ -758,6 +971,11 @@ class _ToolRunnerScreenState extends State<ToolRunnerScreen> {
     _cropBottomController.dispose();
     _signatureTextController.dispose();
     _redactTermController.dispose();
+    _headerTextController.dispose();
+    _footerTextController.dispose();
+    _hfFontSizeController.dispose();
+    _chatQuestionController.dispose();
+    _htmlUrlController.dispose();
     super.dispose();
   }
 
@@ -1032,8 +1250,71 @@ class _ToolRunnerScreenState extends State<ToolRunnerScreen> {
     }
   }
 
+  Future<bool> _ensureBackendAwake() async {
+    bool dialogOpen = false;
+    String mode = 'waking';
+    int activeJobs = 0;
+
+    void showWaitDialog() {
+      if (dialogOpen || !mounted) return;
+      dialogOpen = true;
+      showDialog(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => PopScope(
+          canPop: false,
+          child: AlertDialog(
+            icon: const SizedBox(
+              width: 32,
+              height: 32,
+              child: CircularProgressIndicator(strokeWidth: 3),
+            ),
+            title: Text(
+              mode == 'waking' ? 'Please wait, starting server...' : "You're in queue",
+              textAlign: TextAlign.center,
+            ),
+            content: Text(
+              mode == 'waking'
+                  ? 'Free server is waking up from sleep. Your task will start automatically in a few seconds.'
+                  : 'Server is currently busy ($activeJobs active jobs). Your request will start automatically.',
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
+      );
+    }
+
+    final slowTimer = Timer(const Duration(seconds: 2), () {
+      showWaitDialog();
+    });
+
+    var status = await checkBackendStatus(widget.tool['id']);
+    slowTimer.cancel();
+
+    if (status['waking'] == true || status['busy'] == true) {
+      mode = status['waking'] == true ? 'waking' : 'queue';
+      activeJobs = (status['activeJobs'] ?? 0) as int;
+      showWaitDialog();
+      final deadline = DateTime.now().add(const Duration(seconds: 75));
+      while ((status['waking'] == true || status['busy'] == true) &&
+          DateTime.now().isBefore(deadline) &&
+          mounted) {
+        await Future.delayed(const Duration(milliseconds: 2500));
+        status = await checkBackendStatus(widget.tool['id']);
+        mode = status['waking'] == true ? 'waking' : 'queue';
+        activeJobs = (status['activeJobs'] ?? 0) as int;
+      }
+    }
+
+    if (dialogOpen && mounted) {
+      Navigator.of(context, rootNavigator: true).pop();
+    }
+    return true;
+  }
+
   void _runOperation() async {
-    if (_pickedFiles.isEmpty) {
+    final isUrlOnlyHtml = widget.tool['id'] == 'html-to-pdf' && _htmlUrlController.text.trim().isNotEmpty;
+    if (_pickedFiles.isEmpty && !isUrlOnlyHtml) {
       showCustomSnackBar(
         context: context,
         message: 'Please pick file(s) first.',
@@ -1044,17 +1325,40 @@ class _ToolRunnerScreenState extends State<ToolRunnerScreen> {
     }
 
     final apiKey = _keyController.text.trim();
-    final isAiRequired = ['ai_summarizer', 'ocr'].contains(widget.tool['id']);
+    final isAiRequired = ['ai_summarizer', 'ocr', 'translate-pdf', 'chat-pdf'].contains(widget.tool['id']);
 
     if (isAiRequired && apiKey.isEmpty) {
       showCustomSnackBar(
         context: context,
-        message: 'A Google Gemini API key must be provided to use this tool.',
+        message: 'A Groq API key must be provided to use this tool.',
         backgroundColor: Colors.redAccent,
         icon: Icons.error_outline_rounded,
       );
       return;
     }
+    if (widget.tool['id'] == 'chat-pdf' && _chatQuestionController.text.trim().isEmpty) {
+      showCustomSnackBar(
+        context: context,
+        message: 'Please enter a question about your PDF.',
+        backgroundColor: Colors.redAccent,
+        icon: Icons.error_outline_rounded,
+      );
+      return;
+    }
+    if (widget.tool['id'] == 'header-footer' &&
+        _headerTextController.text.trim().isEmpty &&
+        _footerTextController.text.trim().isEmpty) {
+      showCustomSnackBar(
+        context: context,
+        message: 'Please enter at least Header or Footer text.',
+        backgroundColor: Colors.redAccent,
+        icon: Icons.error_outline_rounded,
+      );
+      return;
+    }
+
+    await _ensureBackendAwake();
+    if (!mounted) return;
 
     if (_saveKeyPermanently && apiKey.isNotEmpty) {
       try {
@@ -1178,7 +1482,7 @@ class _ToolRunnerScreenState extends State<ToolRunnerScreen> {
 
         for (int i = 0; i < _pickedFiles.length; i++) {
           final platformFile = _pickedFiles[i];
-          final uri = Uri.parse('https://omnipdf-backed.onrender.com/api/tools/compress');
+          final uri = Uri.parse('${getBackendBaseUrl('compress')}/tools/compress');
           var request = http.MultipartRequest('POST', uri);
 
           final double originalSize = platformFile.size.toDouble();
@@ -1286,7 +1590,7 @@ class _ToolRunnerScreenState extends State<ToolRunnerScreen> {
       };
 
       final endpoint = endpointMap[widget.tool['id']] ?? widget.tool['id'];
-      final uri = Uri.parse('https://omnipdf-backed.onrender.com/api/tools/$endpoint');
+      final uri = Uri.parse('${getBackendBaseUrl(widget.tool['id'])}/tools/$endpoint');
 
       var request = http.MultipartRequest('POST', uri);
       if (apiKey.isNotEmpty) {
@@ -1356,10 +1660,35 @@ class _ToolRunnerScreenState extends State<ToolRunnerScreen> {
 
       if (widget.tool['id'] == 'sign') {
         request.fields['signatureText'] = _signatureTextController.text.trim().isEmpty ? 'Signed by OmniPDF' : _signatureTextController.text.trim();
+        request.fields['signaturePosition'] = _signPosition;
+        request.fields['signaturePages'] = _signPages;
+        request.fields['includeDate'] = _signIncludeDate ? 'true' : 'false';
       }
 
       if (widget.tool['id'] == 'redact') {
         request.fields['term'] = _redactTermController.text.trim();
+      }
+
+      if (widget.tool['id'] == 'header-footer') {
+        request.fields['headerText'] = _headerTextController.text.trim();
+        request.fields['footerText'] = _footerTextController.text.trim();
+        request.fields['fontSize'] = _hfFontSizeController.text.trim().isEmpty ? '10' : _hfFontSizeController.text.trim();
+      }
+
+      if (widget.tool['id'] == 'resize-pdf') {
+        request.fields['targetSize'] = _resizeTargetSize;
+      }
+
+      if (widget.tool['id'] == 'translate-pdf') {
+        request.fields['targetLang'] = _translateLang;
+      }
+
+      if (widget.tool['id'] == 'chat-pdf') {
+        request.fields['question'] = _chatQuestionController.text.trim();
+      }
+
+      if (widget.tool['id'] == 'html-to-pdf' && _htmlUrlController.text.trim().isNotEmpty) {
+        request.fields['url'] = _htmlUrlController.text.trim();
       }
 
       // Preparing files...
@@ -1989,7 +2318,6 @@ class _ToolRunnerScreenState extends State<ToolRunnerScreen> {
     final baseWidget = Scaffold(
       appBar: AppBar(
         title: Text(widget.tool['name']),
-        backgroundColor: const Color(0xFF0B1329),
       ),
       body: _pickedFiles.isEmpty
           ? Center(
@@ -2029,14 +2357,42 @@ class _ToolRunnerScreenState extends State<ToolRunnerScreen> {
                       label: Text(widget.tool['id'] == 'merge' || widget.tool['id'] == 'jpg-to-pdf'
                           ? (widget.tool['id'] == 'jpg-to-pdf' ? 'Pick Images' : 'Pick PDF Documents')
                           : 'Pick PDF Document'),
-                      style: ElevatedButton.styleFrom(
-                        minimumSize: const Size(240, 54),
-                        backgroundColor: const Color(0xFF3B82F6),
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        elevation: 4,
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(240, 52),
                       ),
                     ),
+                    if (widget.tool['id'] == 'html-to-pdf') ...[
+                      const SizedBox(height: 24),
+                      Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(16.0),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              const Text(
+                                'Or Convert Website URL to PDF',
+                                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                              ),
+                              const SizedBox(height: 10),
+                              TextField(
+                                controller: _htmlUrlController,
+                                keyboardType: TextInputType.url,
+                                decoration: const InputDecoration(
+                                  labelText: 'Website URL',
+                                  hintText: 'https://example.com',
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              FilledButton.icon(
+                                onPressed: _isProcessing ? null : _runOperation,
+                                icon: const Icon(Icons.language),
+                                label: Text(_isProcessing ? 'Converting...' : 'Convert URL to PDF'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -2865,9 +3221,144 @@ class _ToolRunnerScreenState extends State<ToolRunnerScreen> {
                               TextField(
                                 controller: _signatureTextController,
                                 decoration: const InputDecoration(
-                                  labelText: 'Signature Text',
-                                  border: OutlineInputBorder(),
+                                  labelText: 'Signer Name',
                                   contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: DropdownButtonFormField<String>(
+                                      initialValue: _signPosition,
+                                      decoration: const InputDecoration(labelText: 'Position', contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
+                                      items: const [
+                                        DropdownMenuItem(value: 'bottom-right', child: Text('Bottom Right')),
+                                        DropdownMenuItem(value: 'bottom-center', child: Text('Bottom Center')),
+                                        DropdownMenuItem(value: 'bottom-left', child: Text('Bottom Left')),
+                                      ],
+                                      onChanged: (v) => setState(() => _signPosition = v ?? 'bottom-right'),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: DropdownButtonFormField<String>(
+                                      initialValue: _signPages,
+                                      decoration: const InputDecoration(labelText: 'Apply To', contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
+                                      items: const [
+                                        DropdownMenuItem(value: 'last', child: Text('Last Page')),
+                                        DropdownMenuItem(value: 'first', child: Text('First Page')),
+                                        DropdownMenuItem(value: 'all', child: Text('All Pages')),
+                                      ],
+                                      onChanged: (v) => setState(() => _signPages = v ?? 'last'),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              CheckboxListTile(
+                                value: _signIncludeDate,
+                                onChanged: (v) => setState(() => _signIncludeDate = v ?? true),
+                                title: const Text('Include signing date stamp', style: TextStyle(fontSize: 13)),
+                                contentPadding: EdgeInsets.zero,
+                                controlAffinity: ListTileControlAffinity.leading,
+                              ),
+                              const SizedBox(height: 10),
+                            ],
+
+                            // Header & Footer configuration panel
+                            if (widget.tool['id'] == 'header-footer') ...[
+                              const Text(
+                                'Header & Footer Settings',
+                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF60A5FA)),
+                              ),
+                              const SizedBox(height: 8),
+                              TextField(
+                                controller: _headerTextController,
+                                decoration: const InputDecoration(
+                                  labelText: 'Header Text (optional)',
+                                  contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              TextField(
+                                controller: _footerTextController,
+                                decoration: const InputDecoration(
+                                  labelText: 'Footer Text (use {page} & {total})',
+                                  contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              TextField(
+                                controller: _hfFontSizeController,
+                                keyboardType: TextInputType.number,
+                                decoration: const InputDecoration(
+                                  labelText: 'Font Size (7–18 pt)',
+                                  contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                            ],
+
+                            // Resize to A4 configuration panel
+                            if (widget.tool['id'] == 'resize-pdf') ...[
+                              const Text(
+                                'Target Page Size',
+                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF60A5FA)),
+                              ),
+                              const SizedBox(height: 8),
+                              DropdownButtonFormField<String>(
+                                initialValue: _resizeTargetSize,
+                                decoration: const InputDecoration(labelText: 'Page Format', contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
+                                items: const [
+                                  DropdownMenuItem(value: 'a4-portrait', child: Text('A4 Portrait (595 x 842)')),
+                                  DropdownMenuItem(value: 'a4-landscape', child: Text('A4 Landscape (842 x 595)')),
+                                  DropdownMenuItem(value: 'letter-portrait', child: Text('US Letter Portrait')),
+                                  DropdownMenuItem(value: 'letter-landscape', child: Text('US Letter Landscape')),
+                                ],
+                                onChanged: (v) => setState(() => _resizeTargetSize = v ?? 'a4-portrait'),
+                              ),
+                              const SizedBox(height: 16),
+                            ],
+
+                            // Translate PDF configuration panel
+                            if (widget.tool['id'] == 'translate-pdf') ...[
+                              const Text(
+                                'Translation Language',
+                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF60A5FA)),
+                              ),
+                              const SizedBox(height: 8),
+                              DropdownButtonFormField<String>(
+                                initialValue: _translateLang,
+                                decoration: const InputDecoration(labelText: 'Target Language', contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
+                                items: const [
+                                  DropdownMenuItem(value: 'Hindi', child: Text('Hindi')),
+                                  DropdownMenuItem(value: 'Bengali', child: Text('Bengali')),
+                                  DropdownMenuItem(value: 'English', child: Text('English')),
+                                  DropdownMenuItem(value: 'Spanish', child: Text('Spanish')),
+                                  DropdownMenuItem(value: 'French', child: Text('French')),
+                                  DropdownMenuItem(value: 'German', child: Text('German')),
+                                  DropdownMenuItem(value: 'Arabic', child: Text('Arabic')),
+                                  DropdownMenuItem(value: 'Japanese', child: Text('Japanese')),
+                                ],
+                                onChanged: (v) => setState(() => _translateLang = v ?? 'Hindi'),
+                              ),
+                              const SizedBox(height: 16),
+                            ],
+
+                            // Chat with PDF configuration panel
+                            if (widget.tool['id'] == 'chat-pdf') ...[
+                              const Text(
+                                'Ask PDF Question',
+                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF60A5FA)),
+                              ),
+                              const SizedBox(height: 8),
+                              TextField(
+                                controller: _chatQuestionController,
+                                maxLines: 3,
+                                decoration: const InputDecoration(
+                                  labelText: 'Your Question',
+                                  hintText: 'e.g. What are the key takeaways?',
+                                  contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
                                 ),
                               ),
                               const SizedBox(height: 16),
