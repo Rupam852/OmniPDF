@@ -768,12 +768,31 @@ h1, h2, h3, h4, h5, h6 {
   color: var(--colorNeutralForeground2) !important;
 }
 
+.guide-step-item {
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+}
+
 .guide-step-number,
 .item-index-badge {
   background-color: var(--colorBrandBackground2) !important;
   color: var(--colorBrandForeground1) !important;
   border-radius: var(--borderRadiusCircular) !important;
   font-weight: 600 !important;
+}
+
+.guide-step-number {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 24px !important;
+  height: 24px !important;
+  min-width: 24px !important;
+  flex-shrink: 0 !important;
+  padding: 0 !important;
+  font-size: 12px !important;
+  line-height: 1 !important;
 }
 
 .preview-file-item,

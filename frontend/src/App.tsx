@@ -31,6 +31,11 @@ import {
   EyeOff24Filled,
   DocumentSplitHint24Filled,
   Sparkle24Filled,
+  Eye20Regular,
+  ArrowDownload20Regular,
+  FolderZip20Regular,
+  WeatherSunny20Regular,
+  WeatherMoon20Regular,
 } from '@fluentui/react-icons';
 import { FileUploadZone } from './components/FileUploadZone';
 import { OmniPdfApi } from './services/api';
@@ -1362,7 +1367,7 @@ export default function App() {
                 onClick={toggleTheme}
                 aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
               >
-                <span aria-hidden="true">{theme === 'dark' ? '☀️' : '🌙'}</span>
+                <span aria-hidden="true" style={{ display: 'inline-flex', alignItems: 'center' }}>{theme === 'dark' ? <WeatherSunny20Regular /> : <WeatherMoon20Regular />}</span>
                 <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
               </button>
             </li>
@@ -1826,7 +1831,7 @@ export default function App() {
               onClick={toggleTheme}
               aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
             >
-              <span aria-hidden="true">{theme === 'dark' ? '☀️' : '🌙'}</span>
+              <span aria-hidden="true" style={{ display: 'inline-flex', alignItems: 'center' }}>{theme === 'dark' ? <WeatherSunny20Regular /> : <WeatherMoon20Regular />}</span>
             </button>
           </div>
         </header>
@@ -2134,7 +2139,7 @@ export default function App() {
                 onClick={toggleTheme}
                 aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
               >
-                <span aria-hidden="true">{theme === 'dark' ? '☀️' : '🌙'}</span>
+                <span aria-hidden="true" style={{ display: 'inline-flex', alignItems: 'center' }}>{theme === 'dark' ? <WeatherSunny20Regular /> : <WeatherMoon20Regular />}</span>
               </button>
             </li>
           </ul>
@@ -2357,7 +2362,10 @@ export default function App() {
                         marginBottom: '16px'
                       }}
                     >
-                      📦 Download All as ZIP ({processedResult.files.length})
+                      <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
+                        <FolderZip20Regular />
+                        <span>Download All as ZIP ({processedResult.files.length})</span>
+                      </span>
                     </button>
                   )}
                   {processedResult.files.map((f, i) => (
@@ -2382,7 +2390,10 @@ export default function App() {
                         whiteSpace: 'nowrap'
                       }}
                     >
-                      <span>📥 Download: {f.fileName}</span>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                        <ArrowDownload20Regular />
+                        <span>Download: {f.fileName}</span>
+                      </span>
                     </button>
                   ))}
                 </div>
@@ -2419,7 +2430,10 @@ export default function App() {
                       }
                       className="preview-output-btn"
                     >
-                      👁️ Preview Output
+                      <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
+                        <Eye20Regular />
+                        <span>Preview Output</span>
+                      </span>
                     </button>
                   )}
 

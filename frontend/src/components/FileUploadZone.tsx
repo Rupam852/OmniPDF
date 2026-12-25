@@ -1,5 +1,16 @@
 import React, { useState, useRef, DragEvent, useEffect } from 'react';
-import { Camera24Filled } from '@fluentui/react-icons';
+import {
+  Camera24Filled,
+  BookOpen20Regular,
+  Eye20Regular,
+  EyeOff20Regular,
+  Camera20Regular,
+  Delete20Regular,
+  Settings20Regular,
+  Flash20Filled,
+  Warning20Regular,
+  ArrowSync20Regular,
+} from '@fluentui/react-icons';
 import * as pdfjs from 'pdfjs-dist';
 
 // Point the worker at the bundled worker file
@@ -517,13 +528,14 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
     const steps = TOOL_GUIDES[toolId || ''] || DEFAULT_GUIDE;
     return (
       <div className="guide-panel">
-        <h4 className="guide-title">
-          <span>📖</span> Quick Guide: How to use {toolName}
+        <h4 className="guide-title" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <BookOpen20Regular style={{ color: 'var(--colorBrandForeground1)', flexShrink: 0 }} />
+          <span>Quick Guide: How to use {toolName}</span>
         </h4>
         <ol className="guide-steps">
           {steps.map((step, idx) => (
             <li key={idx} className="guide-step-item">
-              <span className="guide-step-number">{idx + 1}.</span>
+              <span className="guide-step-number">{idx + 1}</span>
               <span>{step}</span>
             </li>
           ))}
@@ -1113,7 +1125,10 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
                 gap: '6px',
               }}
             >
-              🔄 Flip Camera
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                <ArrowSync20Regular />
+                <span>Flip Camera</span>
+              </span>
             </button>
             <button
               type="button"
@@ -1204,7 +1219,17 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
                       onClick={() => setShowPreview(!showPreview)}
                       className={`add-more-btn preview-toggle-btn ${showPreview ? 'is-active' : ''}`}
                     >
-                      {showPreview ? '👁️ Hide Preview' : '👁️ Show Preview'}
+                      {showPreview ? (
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                          <EyeOff20Regular />
+                          <span>Hide Preview</span>
+                        </span>
+                      ) : (
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                          <Eye20Regular />
+                          <span>Show Preview</span>
+                        </span>
+                      )}
                     </button>
                   )}
                   {toolId === 'scan-to-pdf' && !isCameraActive && (
@@ -1213,7 +1238,10 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
                       onClick={() => setIsCameraActive(true)}
                       className="add-more-btn preview-toggle-btn is-active"
                     >
-                      📷 Scan Page
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                        <Camera20Regular />
+                        <span>Scan Page</span>
+                      </span>
                     </button>
                   )}
                   {allowMultiple && (
@@ -1255,7 +1283,10 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
                           className="item-action-btn delete-btn"
                           title="Remove File"
                         >
-                          ❌ Delete
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                            <Delete20Regular />
+                            <span>Delete</span>
+                          </span>
                         </button>
                       </div>
                     </div>
@@ -1266,7 +1297,10 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
 
             <div className="changes-sidebar">
               <div className="changes-sidebar-header">
-                <h3 className="changes-sidebar-title">⚙️ Changes Box</h3>
+                <h3 className="changes-sidebar-title" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <Settings20Regular style={{ color: 'var(--colorBrandForeground1)' }} />
+                  <span>Changes Box</span>
+                </h3>
                 <div className="changes-summary-details">
                   <div className="summary-detail-row">
                     <span>Selected files:</span>
@@ -2179,7 +2213,10 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
               {/* Process Button */}
               {!isProcessing && (
                 <button onClick={handleTriggerProcess} className="process-btn" id="process-btn">
-                  ⚡ Process &amp; Download
+                  <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
+                    <Flash20Filled />
+                    <span>Process &amp; Download</span>
+                  </span>
                 </button>
               )}
             </div>
@@ -2268,7 +2305,7 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
           aria-labelledby="error-modal-title"
         >
           <div className="error-modal-card" onClick={(e) => e.stopPropagation()}>
-            <div className="error-modal-icon" aria-hidden="true">⚠️</div>
+            <div className="error-modal-icon" aria-hidden="true"><Warning20Regular style={{ width: '28px', height: '28px' }} /></div>
             <h3 id="error-modal-title" className="error-modal-title">Action Required</h3>
             <p className="error-modal-message">{errorMessage}</p>
             <button
