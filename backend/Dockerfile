@@ -10,6 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libreoffice-impress \
     libreoffice-calc \
     libreoffice-common \
+    ghostscript \
     fontconfig \
     fonts-liberation2 \
     fonts-crosextra-carlito \

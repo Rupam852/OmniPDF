@@ -9,6 +9,7 @@ const HEAVY_TOOLS = new Set([
   'pdf-to-excel',
   'pdf-to-powerpoint',
   'pdf-to-jpg',
+  'pdf-to-pdfa',
   'ocr',
   'compare',
 ]);
