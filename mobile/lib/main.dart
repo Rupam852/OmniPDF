@@ -2613,7 +2613,8 @@ class _ToolRunnerScreenState extends State<ToolRunnerScreen> {
                                   }
                                 },
                                 decoration: const InputDecoration(
-                                  labelText: 'Groq API Key (gsk_...)',
+                                  labelText: 'Groq API Key',
+                                  hintText: 'gsk_...',
                                   labelStyle: TextStyle(fontSize: 12, color: Colors.grey),
                                   border: OutlineInputBorder(),
                                   prefixIcon: Icon(Icons.vpn_key_rounded, size: 18),
@@ -3468,7 +3469,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               controller: _keyController,
               obscureText: true,
               decoration: const InputDecoration(
-                labelText: 'Google Gemini API Key',
+                labelText: 'Groq API Key',
+                hintText: 'gsk_...',
                 border: OutlineInputBorder(),
                 prefixIcon: Icon(Icons.vpn_key_rounded),
               ),
