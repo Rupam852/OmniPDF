@@ -13,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 // Global memory API key store for the active app session
 String globalGeminiApiKey = '';
+bool globalIsDarkMode = true;
 
 MediaType _getMediaType(String filename) {
   final parts = filename.split('.');
@@ -109,6 +110,7 @@ void main() async {
   try {
     final prefs = await SharedPreferences.getInstance();
     globalGeminiApiKey = prefs.getString('gemini_api_key') ?? '';
+    globalIsDarkMode = prefs.getBool('is_dark_mode') ?? true;
   } catch (e) {
     debugPrint("SharedPreferences load error: $e");
   }
@@ -167,12 +169,20 @@ class OmniPdfApp extends StatefulWidget {
 }
 
 class _OmniPdfAppState extends State<OmniPdfApp> {
-  ThemeMode _themeMode = ThemeMode.dark;
+  late ThemeMode _themeMode = globalIsDarkMode ? ThemeMode.dark : ThemeMode.light;
 
-  void _toggleTheme() {
+  Future<void> _toggleTheme() async {
+    final nextDark = _themeMode != ThemeMode.dark;
     setState(() {
-      _themeMode = _themeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
+      _themeMode = nextDark ? ThemeMode.dark : ThemeMode.light;
+      globalIsDarkMode = nextDark;
     });
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('is_dark_mode', nextDark);
+    } catch (e) {
+      debugPrint('Theme save error: $e');
+    }
   }
 
   ThemeData _buildM3Theme(Brightness brightness) {
@@ -1153,14 +1163,12 @@ class _ToolRunnerScreenState extends State<ToolRunnerScreen> {
 
       final bool allowMultiple = ['merge', 'jpg-to-pdf', 'compare', 'compress'].contains(widget.tool['id']);
 
-      setState(() { _isPickingFile = true; });
       final result = await FilePicker.platform.pickFiles(
         type: fileType,
         allowedExtensions: allowedExtensions,
         allowMultiple: allowMultiple,
       );
       if (!mounted) return;
-      setState(() { _isPickingFile = false; });
       if (result != null && result.files.isNotEmpty) {
         final List<PlatformFile> validFiles = [];
         const double maxCombinedLimit = 15.0 * 1024.0 * 1024.0;
