@@ -2,26 +2,93 @@ import fitz
 import sys
 import os
 import re
+import json
 
 ILLEGAL_XML_RE = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f]')
 INVALID_SHEET_CHARS_RE = re.compile(r'[\\/*?:\[\]]')
 
+
 def sanitize_cell_val(val):
-    if isinstance(val, str):
-        return ILLEGAL_XML_RE.sub('', val)
-    return val
+    if val is None:
+        return ""
+    if isinstance(val, (int, float)):
+        return val
+    s = ILLEGAL_XML_RE.sub('', str(val)).strip()
+    # Convert clean numeric values to int/float so Excel formulas work natively
+    if re.fullmatch(r'-?\d+', s):
+        try:
+            return int(s)
+        except ValueError:
+            pass
+    if re.fullmatch(r'-?\d+\.\d+', s):
+        try:
+            return float(s)
+        except ValueError:
+            pass
+    return s
 
-def sanitize_sheet_title(name, fallback):
+
+def sanitize_sheet_title(name, fallback, seen):
     cleaned = INVALID_SHEET_CHARS_RE.sub('_', str(name or '')).strip()
-    return (cleaned or fallback)[:30]
+    base = (cleaned or fallback)[:27]
+    candidate = base
+    counter = 2
+    while candidate.lower() in seen:
+        candidate = f"{base[:24]}_{counter}"
+        counter += 1
+    seen.add(candidate.lower())
+    return candidate
 
-def pdf_to_xlsx_gemini(input_path, output_path, api_key, model_name='openrouter/auto'):
+
+def style_worksheet(sheet, rows):
+    """Apply professional header fill, borders, zebra rows, freeze panes, and auto-fit widths."""
+    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+    from openpyxl.utils import get_column_letter
+
+    header_fill = PatternFill(start_color="1E3A8A", end_color="1E3A8A", fill_type="solid")
+    header_font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
+    body_font = Font(name="Calibri", size=10, color="1E293B")
+    zebra_fill = PatternFill(start_color="F8FAFC", end_color="F8FAFC", fill_type="solid")
+    thin_side = Side(style="thin", color="CBD5E1")
+    cell_border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+
+    col_widths = {}
+    for r_idx, row_vals in enumerate(rows, start=1):
+        if not isinstance(row_vals, (list, tuple)):
+            continue
+        for c_idx, raw_val in enumerate(row_vals, start=1):
+            val = sanitize_cell_val(raw_val)
+            cell = sheet.cell(row=r_idx, column=c_idx, value=val)
+            cell.border = cell_border
+            is_num = isinstance(val, (int, float))
+            horiz = "right" if (is_num and r_idx > 1) else "left"
+
+            if r_idx == 1:
+                cell.fill = header_fill
+                cell.font = header_font
+                cell.alignment = Alignment(horizontal=horiz, vertical="center", wrap_text=True)
+            else:
+                cell.font = body_font
+                if r_idx % 2 == 0:
+                    cell.fill = zebra_fill
+                cell.alignment = Alignment(horizontal=horiz, vertical="top", wrap_text=True)
+
+            text_len = len(str(val)) if val != "" else 0
+            col_widths[c_idx] = max(col_widths.get(c_idx, 10), min(text_len + 4, 48))
+
+    for c_idx, width in col_widths.items():
+        sheet.column_dimensions[get_column_letter(c_idx)].width = width
+
+    if len(rows) > 1:
+        sheet.freeze_panes = "A2"
+        sheet.row_dimensions[1].height = 24
+
+
+def pdf_to_xlsx_gemini(input_path, output_path, api_key, model_name='qwen/qwen3.8-27b'):
     try:
         import urllib.request
         import openpyxl
-        import json
     except ImportError:
-        print("Required python packages not found, using direct conversion.", file=sys.stderr)
         pdf_to_xlsx_direct(input_path, output_path)
         return
 
@@ -34,15 +101,13 @@ def pdf_to_xlsx_gemini(input_path, output_path, api_key, model_name='openrouter/
             return
 
         prompt = (
-            "Extract all tabular data from this PDF text. For each table found, "
-            "return the rows in a structured JSON list format. For example:\n"
-            "[\n"
-            "  {\"SheetName\": \"Table1\", \"Rows\": [[\"Col1\", \"Col2\"], [\"Val1\", \"Val2\"]]}\n"
-            "]\n"
-            "Return only the valid JSON array without any markdown formatting wrappers.\n\n"
+            "Extract all tabular and structured data from this PDF text. For each table or logical section, "
+            "return a JSON array of objects with SheetName and Rows (where Rows[0] is the header row):\n"
+            '[{"SheetName": "Table1", "Rows": [["Col1", "Col2"], ["Val1", "Val2"]]}]\n'
+            "Return ONLY a valid JSON array with no markdown or commentary.\n\n"
             + extracted[:18000]
         )
-        import re
+
         raw_content = None
         last_err = None
         for groq_model in ("qwen/qwen3.8-27b", "openai/gpt-oss-120b", "openai/gpt-oss-20b"):
@@ -70,98 +135,95 @@ def pdf_to_xlsx_gemini(input_path, output_path, api_key, model_name='openrouter/
                 continue
         if raw_content is None:
             raise last_err or RuntimeError("All Groq models failed")
-        # Clean up any potential markdown json fences
-        text = raw_content
-        if text.startswith("```json"):
-            text = text[7:]
-        if text.startswith("```"):
-            text = text[3:]
-        if text.endswith("```"):
-            text = text[:-3]
-        text = text.strip()
-        
-        tables_data = json.loads(text)
+
+        arr_match = re.search(r"\[[\s\S]*\]", raw_content)
+        if not arr_match:
+            raise ValueError("No JSON array found in AI response")
+        tables_data = json.loads(arr_match.group(0))
     except Exception as e:
-        print(f"OpenRouter API conversion failed: {e}. Falling back to direct conversion...", file=sys.stderr)
+        print(f"AI Excel conversion failed: {e}. Falling back to direct conversion...", file=sys.stderr)
         pdf_to_xlsx_direct(input_path, output_path)
         return
 
     try:
         wb = openpyxl.Workbook()
-        # Remove default sheet
-        default_sheet = wb.active
-        wb.remove(default_sheet)
-        
+        wb.remove(wb.active)
         if not isinstance(tables_data, list):
-            raise ValueError("Gemini output was not a JSON list.")
+            raise ValueError("AI output was not a JSON list.")
 
+        seen_titles = set()
         for table_idx, table_info in enumerate(tables_data):
             if not isinstance(table_info, dict):
                 continue
-            sheet_name = sanitize_sheet_title(table_info.get("SheetName"), f"Table {table_idx + 1}")
-            sheet = wb.create_sheet(title=sheet_name)
-            
             rows = table_info.get("Rows", [])
-            for r_idx, row_vals in enumerate(rows):
-                if not isinstance(row_vals, list):
-                    continue
-                for c_idx, val in enumerate(row_vals):
-                    sheet.cell(row=r_idx + 1, column=c_idx + 1, value=sanitize_cell_val(val))
-                    
+            if not rows:
+                continue
+            sheet_name = sanitize_sheet_title(table_info.get("SheetName"), f"Table_{table_idx + 1}", seen_titles)
+            sheet = wb.create_sheet(title=sheet_name)
+            style_worksheet(sheet, rows)
+
         if not wb.sheetnames:
-            wb.create_sheet("Empty Sheet")
-            
+            pdf_to_xlsx_direct(input_path, output_path)
+            return
+
         wb.save(output_path)
     except Exception as e:
-        print(f"Error saving XLSX from Gemini output: {e}. Falling back to direct conversion...", file=sys.stderr)
+        print(f"Error saving styled XLSX from AI output: {e}. Falling back to direct conversion...", file=sys.stderr)
         pdf_to_xlsx_direct(input_path, output_path)
+
 
 def pdf_to_xlsx_direct(input_path, output_path):
     try:
         import openpyxl
         wb = openpyxl.Workbook()
-        # Remove default sheet
-        default_sheet = wb.active
-        wb.remove(default_sheet)
-        
+        wb.remove(wb.active)
+
         doc = fitz.open(input_path)
+        seen_titles = set()
         table_count = 0
-        
+
         for p_idx, page in enumerate(doc):
             tables = page.find_tables()
             for t_idx, table in enumerate(tables):
-                table_count += 1
-                sheet_name = f"Page{p_idx + 1} Table{t_idx + 1}"
-                sheet = wb.create_sheet(title=sheet_name[:30])
-                
                 rows = table.extract()
-                for r_idx, row in enumerate(rows):
-                    for c_idx, val in enumerate(row):
-                        sheet.cell(row=r_idx + 1, column=c_idx + 1, value=sanitize_cell_val(val))
-                        
+                if not rows:
+                    continue
+                table_count += 1
+                sheet_name = sanitize_sheet_title(f"Page{p_idx + 1}_Table{t_idx + 1}", f"Table_{table_count}", seen_titles)
+                sheet = wb.create_sheet(title=sheet_name)
+                style_worksheet(sheet, rows)
+
         if table_count == 0:
-            # Fallback: write text to cells row-by-row
-            sheet = wb.create_sheet(title="Extracted Text")
-            for p_idx, page in enumerate(doc):
-                lines = page.get_text().split("\n")
-                for l_idx, line in enumerate(lines):
-                    sheet.cell(row=l_idx + 1, column=p_idx + 1, value=sanitize_cell_val(line.strip()))
-                    
+            all_rows = [["Page", "Content"]]
+            for p_idx, page in enumerate(doc, start=1):
+                for raw_line in page.get_text().splitlines():
+                    line = raw_line.strip()
+                    if not line:
+                        continue
+                    parts = [p.strip() for p in re.split(r"\s{2,}|\t+", line) if p.strip()]
+                    if len(parts) > 1:
+                        all_rows.append([p_idx] + parts)
+                    else:
+                        all_rows.append([p_idx, line])
+            sheet = wb.create_sheet(title="Extracted_Data")
+            style_worksheet(sheet, all_rows)
+
         wb.save(output_path)
         doc.close()
     except Exception as e:
         print(f"Direct PDF to XLSX conversion failed: {e}", file=sys.stderr)
         sys.exit(1)
 
+
 if __name__ == '__main__':
     if len(sys.argv) < 3:
-        print("Usage: python pdf_to_excel.py <input_path> <output_path> [gemini_api_key]", file=sys.stderr)
+        print("Usage: python pdf_to_excel.py <input_path> <output_path> [api_key]", file=sys.stderr)
         sys.exit(1)
-        
+
     in_p = sys.argv[1]
     out_p = sys.argv[2]
     key = sys.argv[3] if len(sys.argv) > 3 and sys.argv[3].strip() and sys.argv[3] != "undefined" else ""
-    model_name = sys.argv[4] if len(sys.argv) > 4 and sys.argv[4].strip() and sys.argv[4] != "undefined" else "gemini-2.5-flash"
+    model_name = sys.argv[4] if len(sys.argv) > 4 and sys.argv[4].strip() and sys.argv[4] != "undefined" else "qwen/qwen3.8-27b"
 
     if key:
         pdf_to_xlsx_gemini(in_p, out_p, key, model_name)
