@@ -88,7 +88,26 @@ def excel_to_pdf(input_path, output_path):
         print(f"Error loading Excel file: {e}", file=sys.stderr)
         sys.exit(1)
         
-    max_cols = max((max((len(r) for r in rows), default=0) for _, rows in sheets), default=0)
+    # Trim trailing empty columns per sheet so empty formatted columns don't force Landscape
+    cleaned_sheets = []
+    max_cols = 0
+    for sheet_name, rows in cleaned_sheets:
+        if not rows or all(all(v is None or str(v) == '' for v in row) for row in rows):
+            continue
+        last_non_empty_col = 0
+        for row in rows:
+            for c_idx in range(len(row) - 1, -1, -1):
+                if row[c_idx] is not None and str(row[c_idx]).strip() != '':
+                    if c_idx + 1 > last_non_empty_col:
+                        last_non_empty_col = c_idx + 1
+                    break
+        if last_non_empty_col == 0:
+            continue
+        trimmed_rows = [row[:last_non_empty_col] for row in rows]
+        cleaned_sheets.append((sheet_name, trimmed_rows))
+        if last_non_empty_col > max_cols:
+            max_cols = last_non_empty_col
+
     is_wide = max_cols > 5
     page_w, page_h = (842, 595) if is_wide else (595, 842)
     font_px = "7.5px" if max_cols > 8 else "8.5px"
@@ -107,7 +126,7 @@ def excel_to_pdf(input_path, output_path):
     html_content = f"<html><head><style>{css}</style></head><body>"
     rendered_sheets = 0
 
-    for sheet_name, rows in sheets:
+    for sheet_name, rows in cleaned_sheets:
         if not rows or all(all(v is None or str(v) == '' for v in row) for row in rows):
             continue
 
