@@ -50,6 +50,7 @@ def compare_pdfs(pdf1_path, pdf2_path, report_path):
         html_report += "</div></body></html>"
         
         fitz_doc = fitz.open(stream=html_report.encode('utf-8'), filetype='html')
+        fitz_doc.layout(rect=fitz.Rect(0, 0, 595, 842))
         pdf_bytes = fitz_doc.convert_to_pdf()
         with open(report_path, "wb") as f:
             f.write(pdf_bytes)

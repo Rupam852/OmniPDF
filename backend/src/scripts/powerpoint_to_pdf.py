@@ -91,6 +91,7 @@ def powerpoint_to_pdf(input_path, output_path):
     
     try:
         fitz_doc = fitz.open(stream=html_content.encode('utf-8'), filetype='html')
+        fitz_doc.layout(rect=fitz.Rect(0, 0, 842, 595))
         pdf_bytes = fitz_doc.convert_to_pdf()
         with open(output_path, "wb") as f:
             f.write(pdf_bytes)
