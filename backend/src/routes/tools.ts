@@ -1768,7 +1768,8 @@ router.post(
     }
 
     const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
-    const inputTempPath = path.join(tempDir, `input-${uniqueSuffix}.pptx`);
+    const inputExt = path.extname(file.originalname) || '.pptx';
+    const inputTempPath = path.join(tempDir, `input-${uniqueSuffix}${inputExt}`);
     const outputTempPath = path.join(tempDir, `output-${uniqueSuffix}.pdf`);
 
     try {
@@ -1823,7 +1824,8 @@ router.post(
     }
 
     const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
-    const inputTempPath = path.join(tempDir, `input-${uniqueSuffix}.xlsx`);
+    const inputExt = path.extname(file.originalname) || '.xlsx';
+    const inputTempPath = path.join(tempDir, `input-${uniqueSuffix}${inputExt}`);
     const outputTempPath = path.join(tempDir, `output-${uniqueSuffix}.pdf`);
 
     try {

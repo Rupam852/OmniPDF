@@ -562,7 +562,7 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
           'application/pdf': ['pdf'],
           'application/vnd.openxmlformats-officedocument.wordprocessingml.document': ['docx', 'doc'],
           'application/vnd.openxmlformats-officedocument.presentationml.presentation': ['pptx', 'ppt'],
-          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['xlsx', 'xls'],
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['xlsx', 'xls', 'xlsm', 'csv', 'ods'],
           'text/html': ['html', 'htm']
         };
 
@@ -587,7 +587,7 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
               : toolId === 'powerpoint-to-pdf'
                 ? 'Please upload a valid PowerPoint presentation (.pptx).'
                 : toolId === 'excel-to-pdf'
-                  ? 'Please upload a valid Excel spreadsheet (.xlsx).'
+                  ? 'Please upload a valid Excel or spreadsheet file (.xlsx, .xls, .csv, .ods).'
                   : toolId === 'html-to-pdf'
                     ? 'Please upload a valid HTML file (.html).'
                     : 'Invalid file type. Please upload a valid PDF document.'
@@ -995,16 +995,22 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
 
   const inputAccept = toolId === 'jpg-to-pdf' || toolId === 'scan-to-pdf'
     ? 'image/jpeg,image/jpg,image/png'
-    : acceptedMimeTypes.join(',');
+    : toolId === 'excel-to-pdf'
+      ? '.xlsx,.xls,.xlsm,.csv,.ods,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv'
+      : toolId === 'word-to-pdf'
+        ? '.docx,.doc,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword'
+        : toolId === 'powerpoint-to-pdf'
+          ? '.pptx,.ppt,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.ms-powerpoint'
+          : acceptedMimeTypes.join(',');
 
   const supportText = toolId === 'jpg-to-pdf' || toolId === 'scan-to-pdf'
     ? 'Supports JPG and PNG images (Max 15MB combined)'
     : toolId === 'word-to-pdf'
-      ? 'Supports Word (.docx) documents (Max 15MB combined)'
+      ? 'Supports Word (.docx, .doc) documents (Max 15MB combined)'
       : toolId === 'powerpoint-to-pdf'
-        ? 'Supports PowerPoint (.pptx) presentations (Max 15MB combined)'
+        ? 'Supports PowerPoint (.pptx, .ppt) presentations (Max 15MB combined)'
         : toolId === 'excel-to-pdf'
-          ? 'Supports Excel (.xlsx) spreadsheets (Max 15MB combined)'
+          ? 'Supports Excel (.xlsx, .xls, .csv, .ods) spreadsheets (Max 15MB combined)'
           : toolId === 'html-to-pdf'
             ? 'Supports HTML (.html) files (Max 15MB combined)'
             : 'Supports PDFs (Max 15MB combined)';

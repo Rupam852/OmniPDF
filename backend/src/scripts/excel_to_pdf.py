@@ -32,41 +32,59 @@ def try_libreoffice_convert(input_path, output_path):
     return False
 
 
+def read_sheets_fallback(input_path):
+    """Read sheets as [(sheet_name, rows)] for .xlsx (openpyxl), .xls (xlrd), and .csv."""
+    ext = os.path.splitext(input_path)[1].lower()
+    if ext == '.csv':
+        import csv
+        with open(input_path, 'r', encoding='utf-8-sig', errors='replace', newline='') as f:
+            rows = list(csv.reader(f))
+        return [('Sheet1', rows)]
+    if ext == '.xls':
+        import xlrd
+        book = xlrd.open_workbook(input_path)
+        sheets = []
+        for sheet in book.sheets():
+            rows = [[sheet.cell_value(r, c) for c in range(sheet.ncols)] for r in range(sheet.nrows)]
+            sheets.append((sheet.name, rows))
+        return sheets
+    wb = openpyxl.load_workbook(input_path, data_only=True)
+    sheets = []
+    for sheet_name in wb.sheetnames:
+        sheet = wb[sheet_name]
+        rows = [[cell.value for cell in row] for row in sheet.iter_rows(values_only=False)]
+        sheets.append((str(sheet_name), rows))
+    return sheets
+
+
 def excel_to_pdf(input_path, output_path):
     if try_libreoffice_convert(input_path, output_path):
         return
     try:
-        wb = openpyxl.load_workbook(input_path, data_only=True)
+        sheets = read_sheets_fallback(input_path)
     except Exception as e:
         print(f"Error loading Excel file: {e}", file=sys.stderr)
         sys.exit(1)
         
     html_content = "<html><body style='font-family: Arial, sans-serif; padding: 25px; color: #1e293b;'>"
     
-    for sheet_name in wb.sheetnames:
-        sheet = wb[sheet_name]
-        
-        # Skip empty sheets
-        if sheet.max_row <= 1 and sheet.max_column <= 1 and not sheet.cell(1, 1).value:
+    for sheet_name, rows in sheets:
+        if not rows or all(all(v is None or str(v) == '' for v in row) for row in rows):
             continue
             
         html_content += f"<h2 style='color: #1e3a8a; border-bottom: 2px solid #cbd5e1; padding-bottom: 6px; font-size: 16px; margin-top: 20px;'>{html.escape(str(sheet_name))}</h2>"
         html_content += "<table style='border-collapse: collapse; font-size: 9px; margin-bottom: 30px; width: 100%; min-width: 400px;'>"
         
-        # Read rows
-        for row in sheet.iter_rows(values_only=False):
-            # Check if row is completely empty
-            if all(cell.value is None for cell in row):
+        for row_idx, row in enumerate(rows):
+            if all(v is None or str(v) == '' for v in row):
                 continue
                 
             html_content += "<tr>"
-            for cell in row:
-                val = str(cell.value) if cell.value is not None else ""
-                bg_style = "background-color: #f8fafc;" if cell.row == 1 else ""
-                # Bold for top header row
-                weight_style = "font-weight: bold; color: #0f172a;" if cell.row == 1 else ""
+            for cell_val in row:
+                val = str(cell_val) if cell_val is not None else ""
+                bg_style = "background-color: #f8fafc;" if row_idx == 0 else ""
+                weight_style = "font-weight: bold; color: #0f172a;" if row_idx == 0 else ""
                 
-                # Align numeric values to the right
                 try:
                     float(val)
                     align_style = "text-align: right;"
