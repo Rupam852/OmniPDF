@@ -2,15 +2,22 @@ FROM node:20-bookworm-slim
 
 WORKDIR /app
 
-# Install Python 3, pip, LibreOffice (for Word-to-PDF A4 layout), and core fonts
+# Install Python 3, pip, LibreOffice (Writer, Impress, Calc for pixel-perfect Office-to-PDF), and Office-metric fonts
 RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 \
     python3-pip \
     libreoffice-writer \
+    libreoffice-impress \
+    libreoffice-calc \
     libreoffice-common \
-    fonts-liberation \
+    fontconfig \
+    fonts-liberation2 \
+    fonts-crosextra-carlito \
+    fonts-crosextra-caladea \
     fonts-dejavu-core \
+    fonts-noto-core \
     ca-certificates \
+    && fc-cache -f \
     && rm -rf /var/lib/apt/lists/*
 
 # Install Python dependencies globally so cold starts are instant

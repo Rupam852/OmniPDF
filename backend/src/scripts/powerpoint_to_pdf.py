@@ -1,9 +1,40 @@
 import fitz
 import sys
 import html
+import os
+import shutil
+import subprocess
+import tempfile
 import pptx
 
+
+def try_libreoffice_convert(input_path, output_path):
+    """Use LibreOffice Impress headless if installed for pixel-perfect PPT/PPTX->PDF."""
+    soffice = shutil.which("soffice") or shutil.which("libreoffice")
+    if not soffice:
+        return False
+    try:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            subprocess.run(
+                [soffice, "--headless", "--convert-to", "pdf", "--outdir", tmpdir, input_path],
+                check=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=60,
+            )
+            base = os.path.splitext(os.path.basename(input_path))[0] + ".pdf"
+            generated = os.path.join(tmpdir, base)
+            if os.path.exists(generated):
+                shutil.move(generated, output_path)
+                return True
+    except Exception as e:
+        print(f"LibreOffice PPT conversion failed, falling back to text renderer: {e}", file=sys.stderr)
+    return False
+
+
 def powerpoint_to_pdf(input_path, output_path):
+    if try_libreoffice_convert(input_path, output_path):
+        return
     try:
         prs = pptx.Presentation(input_path)
     except Exception as e:

@@ -1,9 +1,40 @@
 import fitz
 import sys
 import html
+import os
+import shutil
+import subprocess
+import tempfile
 import openpyxl
 
+
+def try_libreoffice_convert(input_path, output_path):
+    """Use LibreOffice Calc headless if installed for pixel-perfect XLS/XLSX->PDF."""
+    soffice = shutil.which("soffice") or shutil.which("libreoffice")
+    if not soffice:
+        return False
+    try:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            subprocess.run(
+                [soffice, "--headless", "--convert-to", "pdf", "--outdir", tmpdir, input_path],
+                check=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=60,
+            )
+            base = os.path.splitext(os.path.basename(input_path))[0] + ".pdf"
+            generated = os.path.join(tmpdir, base)
+            if os.path.exists(generated):
+                shutil.move(generated, output_path)
+                return True
+    except Exception as e:
+        print(f"LibreOffice Excel conversion failed, falling back to table renderer: {e}", file=sys.stderr)
+    return False
+
+
 def excel_to_pdf(input_path, output_path):
+    if try_libreoffice_convert(input_path, output_path):
+        return
     try:
         wb = openpyxl.load_workbook(input_path, data_only=True)
     except Exception as e:
