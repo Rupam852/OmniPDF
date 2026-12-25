@@ -23,6 +23,7 @@ def call_groq(api_key: str, prompt: str) -> str:
                 headers={
                     "Authorization": f"Bearer {api_key}",
                     "Content-Type": "application/json",
+                    "User-Agent": "Mozilla/5.0 (compatible; OmniPDF/1.0)",
                 },
                 method="POST",
             )

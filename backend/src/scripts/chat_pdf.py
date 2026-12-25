@@ -48,6 +48,7 @@ def chat_with_pdf(input_path, api_key, question):
                     headers={
                         "Authorization": f"Bearer {api_key.strip()}",
                         "Content-Type": "application/json",
+                        "User-Agent": "Mozilla/5.0 (compatible; OmniPDF/1.0)",
                     },
                     method="POST",
                 )

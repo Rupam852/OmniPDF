@@ -123,6 +123,7 @@ def pdf_to_xlsx_gemini(input_path, output_path, api_key, model_name='qwen/qwen3.
                     headers={
                         "Authorization": f"Bearer {api_key}",
                         "Content-Type": "application/json",
+                        "User-Agent": "Mozilla/5.0 (compatible; OmniPDF/1.0)",
                     },
                     method="POST",
                 )
