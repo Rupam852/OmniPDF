@@ -91,7 +91,7 @@ def excel_to_pdf(input_path, output_path):
     # Trim trailing empty columns per sheet so empty formatted columns don't force Landscape
     cleaned_sheets = []
     max_cols = 0
-    for sheet_name, rows in cleaned_sheets:
+    for sheet_name, rows in sheets:
         if not rows or all(all(v is None or str(v) == '' for v in row) for row in rows):
             continue
         last_non_empty_col = 0
@@ -113,11 +113,10 @@ def excel_to_pdf(input_path, output_path):
     font_px = "7.5px" if max_cols > 8 else "8.5px"
 
     css = f"""
-    @page {{ size: {'A4 landscape' if is_wide else 'A4 portrait'}; margin: 10mm; }}
-    body {{ font-family: Helvetica, Arial, sans-serif; color: #1e293b; margin: 0; padding: 0; }}
+    body {{ font-family: sans-serif; color: #1e293b; margin: 24px; padding: 0; }}
     h2 {{ color: #1e3a8a; border-bottom: 1.5px solid #cbd5e1; padding-bottom: 4px; font-size: 13px; margin: 0 0 8px 0; }}
-    table {{ border-collapse: collapse; width: 100%; table-layout: auto; font-size: {font_px}; margin-bottom: 16px; }}
-    th, td {{ border: 0.75px solid #cbd5e1; padding: 4px 5px; word-wrap: break-word; vertical-align: top; }}
+    table {{ border-collapse: collapse; width: 100%; font-size: {font_px}; margin-bottom: 16px; }}
+    td {{ border: 1px solid #cbd5e1; padding: 4px 6px; }}
     tr.header td {{ background-color: #e2e8f0; font-weight: bold; color: #0f172a; }}
     tr.even td {{ background-color: #f8fafc; }}
     .sheet-break {{ page-break-before: always; }}
@@ -156,17 +155,12 @@ def excel_to_pdf(input_path, output_path):
     html_content += "</body></html>"
 
     try:
-        story = fitz.Story(html=html_content)
-        writer = fitz.DocumentWriter(output_path)
-        mediabox = fitz.Rect(0, 0, page_w, page_h)
-        content_rect = fitz.Rect(28, 28, page_w - 28, page_h - 28)
-        more = True
-        while more:
-            dev = writer.begin_page(mediabox)
-            more, _ = story.place(content_rect)
-            story.draw(dev, None)
-            writer.end_page()
-        writer.close()
+        fitz_doc = fitz.open(stream=html_content.encode('utf-8'), filetype='html')
+        fitz_doc.layout(rect=fitz.Rect(0, 0, page_w, page_h))
+        pdf_bytes = fitz_doc.convert_to_pdf()
+        with open(output_path, "wb") as f:
+            f.write(pdf_bytes)
+        fitz_doc.close()
     except Exception as e:
         print(f"Error generating PDF: {e}", file=sys.stderr)
         sys.exit(1)
