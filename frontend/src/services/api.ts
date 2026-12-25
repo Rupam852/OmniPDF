@@ -1,4 +1,17 @@
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+const HEAVY_API_BASE_URL = import.meta.env.VITE_HEAVY_API_URL || API_BASE_URL;
+
+const HEAVY_TOOLS = new Set([
+  'word-to-pdf',
+  'pdf-to-word',
+  'excel-to-pdf',
+  'powerpoint-to-pdf',
+  'pdf-to-excel',
+  'pdf-to-powerpoint',
+  'pdf-to-jpg',
+  'ocr',
+  'compare',
+]);
 
 /**
  * Helper to generate request headers with optional auth token
@@ -46,36 +59,47 @@ export interface ToolResult {
 export interface BackendQueueStatus {
   status: string;
   busy: boolean;
+  waking: boolean;
   activeJobs: number;
   maxConcurrent: number;
 }
 
 export const OmniPdfApi = {
   /**
-   * Silently check if backend has a free slot before starting a heavy job.
-   * Fails open (returns busy: false) so network hiccups never block the user.
+   * Returns the appropriate backend base URL for a tool (lightweight -> Render, heavy -> InstaBox).
    */
-  async checkBackendStatus(): Promise<BackendQueueStatus> {
+  getBaseUrl(toolId?: string): string {
+    return toolId && HEAVY_TOOLS.has(toolId) ? HEAVY_API_BASE_URL : API_BASE_URL;
+  },
+
+  /**
+   * Silently check if the target backend for a tool is awake and has a free slot.
+   * Returns waking: true if the server is sleeping / cold-starting (timeout, 502, 503, 429).
+   */
+  async checkBackendStatus(toolId?: string): Promise<BackendQueueStatus> {
+    const baseUrl = this.getBaseUrl(toolId);
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 5000);
-      const response = await fetch(`${API_BASE_URL}/status`, {
+      const timer = setTimeout(() => controller.abort(), 4500);
+      const response = await fetch(`${baseUrl}/status`, {
         method: 'GET',
         signal: controller.signal,
       });
       clearTimeout(timer);
       if (!response.ok) {
-        return { status: 'unknown', busy: false, activeJobs: 0, maxConcurrent: 2 };
+        const isWaking = [429, 502, 503, 504].includes(response.status);
+        return { status: isWaking ? 'waking' : 'unknown', busy: false, waking: isWaking, activeJobs: 0, maxConcurrent: 2 };
       }
       const data = await response.json();
       return {
         status: data.status || 'healthy',
         busy: Boolean(data.busy),
+        waking: false,
         activeJobs: Number(data.activeJobs || 0),
         maxConcurrent: Number(data.maxConcurrent || 2),
       };
     } catch {
-      return { status: 'unknown', busy: false, activeJobs: 0, maxConcurrent: 2 };
+      return { status: 'waking', busy: false, waking: true, activeJobs: 0, maxConcurrent: 2 };
     }
   },
 
@@ -171,7 +195,7 @@ export const OmniPdfApi = {
       formData.append('geminiModel', geminiModel);
     }
 
-    const response = await fetch(`${API_BASE_URL}/tools/ocr`, {
+    const response = await fetch(`${this.getBaseUrl('ocr')}/tools/ocr`, {
       method: 'POST',
       headers,
       body: formData,
@@ -209,7 +233,7 @@ export const OmniPdfApi = {
       }
     });
 
-    const response = await fetch(`${API_BASE_URL}/tools/${endpoint}`, {
+    const response = await fetch(`${this.getBaseUrl(endpoint)}/tools/${endpoint}`, {
       method: 'POST',
       headers,
       body: formData,
@@ -235,7 +259,7 @@ export const OmniPdfApi = {
     formData.append('file1', file1);
     formData.append('file2', file2);
 
-    const response = await fetch(`${API_BASE_URL}/tools/compare`, {
+    const response = await fetch(`${this.getBaseUrl('compare')}/tools/compare`, {
       method: 'POST',
       headers,
       body: formData,

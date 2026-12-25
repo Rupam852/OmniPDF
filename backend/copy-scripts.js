@@ -9,7 +9,10 @@ if (!fs.existsSync(destDir)) {
 }
 
 fs.readdirSync(srcDir).forEach(file => {
-  fs.copyFileSync(path.join(srcDir, file), path.join(destDir, file));
+  const srcPath = path.join(srcDir, file);
+  if (fs.statSync(srcPath).isFile()) {
+    fs.copyFileSync(srcPath, path.join(destDir, file));
+  }
 });
 
 console.log('Static Python scripts copied successfully to dist/scripts!');

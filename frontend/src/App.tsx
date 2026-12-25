@@ -72,8 +72,8 @@ export default function App() {
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(null);
   const [isLandingMobileMenuOpen, setIsLandingMobileMenuOpen] = useState<boolean>(false);
   const [isSwitchDropdownOpen, setIsSwitchDropdownOpen] = useState<boolean>(false);
-  const [queueState, setQueueState] = useState<{ inQueue: boolean; activeJobs: number }>({
-    inQueue: false,
+  const [serverWaitState, setServerWaitState] = useState<{ mode: 'none' | 'waking' | 'queue'; activeJobs: number }>({
+    mode: 'none',
     activeJobs: 0,
   });
   const [outputPreviewModal, setOutputPreviewModal] = useState<{ url: string; fileName: string } | null>(null);
@@ -488,10 +488,13 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [processedResult]);
 
-  // Auto-close any open dropdown and reset scroll to top whenever the selected tool or page changes
+  // Auto-close any open dropdown, reset scroll, and silently warm up backend when opening a server tool
   useEffect(() => {
     setOpenDropdown(null);
     window.scrollTo(0, 0);
+    if (selectedTool && selectedTool.id !== 'compress') {
+      OmniPdfApi.checkBackendStatus(selectedTool.id).catch(() => {});
+    }
   }, [selectedTool, showLandingPage]);
 
   const filteredTools = tools.filter(tool => {
@@ -546,20 +549,34 @@ export default function App() {
         return `${base}${newExt}`;
       };
 
-      // Silent backend availability check for server-processed tools
+      // Silent backend wake-up & availability check for server-processed tools
       if (selectedTool.id !== 'compress') {
-        let status = await OmniPdfApi.checkBackendStatus();
-        if (status.busy) {
-          setQueueState({ inQueue: true, activeJobs: status.activeJobs });
-          const deadline = Date.now() + 45000;
-          while (status.busy && Date.now() < deadline) {
-            await new Promise((resolve) => setTimeout(resolve, 1500));
-            status = await OmniPdfApi.checkBackendStatus();
-            if (status.busy) {
-              setQueueState({ inQueue: true, activeJobs: status.activeJobs });
+        const wakeHintTimer = setTimeout(() => {
+          setServerWaitState({ mode: 'waking', activeJobs: 0 });
+        }, 2000);
+
+        let status = await OmniPdfApi.checkBackendStatus(selectedTool.id);
+        clearTimeout(wakeHintTimer);
+
+        if (status.waking || status.busy) {
+          setServerWaitState({
+            mode: status.waking ? 'waking' : 'queue',
+            activeJobs: status.activeJobs,
+          });
+          const deadline = Date.now() + 75000;
+          while ((status.waking || status.busy) && Date.now() < deadline) {
+            await new Promise((resolve) => setTimeout(resolve, 2500));
+            status = await OmniPdfApi.checkBackendStatus(selectedTool.id);
+            if (status.waking || status.busy) {
+              setServerWaitState({
+                mode: status.waking ? 'waking' : 'queue',
+                activeJobs: status.activeJobs,
+              });
             }
           }
-          setQueueState({ inQueue: false, activeJobs: 0 });
+          setServerWaitState({ mode: 'none', activeJobs: 0 });
+        } else {
+          setServerWaitState({ mode: 'none', activeJobs: 0 });
         }
       }
 
@@ -2524,15 +2541,18 @@ export default function App() {
         </div>
       )}
 
-      {/* ─── Smooth Queue Modal (Only shown when backend is busy) ─── */}
-      {queueState.inQueue && (
+      {/* ─── Smooth Server Wake-up / Queue Modal ─── */}
+      {serverWaitState.mode !== 'none' && (
         <div className="queue-modal-overlay" role="status" aria-live="polite">
           <div className="queue-modal-card">
             <div className="queue-spinner" aria-hidden="true" />
-            <h3 className="queue-title">You&apos;re in queue</h3>
+            <h3 className="queue-title">
+              {serverWaitState.mode === 'waking' ? 'Please wait, starting server...' : "You're in queue"}
+            </h3>
             <p className="queue-subtitle">
-              Other documents are currently being processed ({queueState.activeJobs} active).
-              Your file will start automatically as soon as a slot is free.
+              {serverWaitState.mode === 'waking'
+                ? 'Waking up the server from sleep mode. Your file will start processing automatically.'
+                : `Other documents are currently being processed (${serverWaitState.activeJobs} active). Your file will start automatically as soon as a slot is free.`}
             </p>
           </div>
         </div>
