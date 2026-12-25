@@ -8,6 +8,27 @@ import tempfile
 import openpyxl
 
 
+def prepare_fit_to_page_xlsx(input_path, tmpdir):
+    """Apply Fit-to-1-Page-Wide (and Landscape for wide sheets) on a temp .xlsx copy so LibreOffice never splits columns."""
+    ext = os.path.splitext(input_path)[1].lower()
+    if ext not in ('.xlsx', '.xlsm'):
+        return input_path
+    try:
+        wb = openpyxl.load_workbook(input_path)
+        for ws in wb.worksheets:
+            ws.sheet_properties.pageSetUpPr.fitToPage = True
+            ws.page_setup.fitToWidth = 1
+            ws.page_setup.fitToHeight = 0
+            if (ws.max_column or 0) > 5:
+                ws.page_setup.orientation = ws.ORIENTATION_LANDSCAPE
+            ws.page_setup.paperSize = ws.PAPERSIZE_A4
+        temp_xlsx = os.path.join(tmpdir, os.path.basename(input_path))
+        wb.save(temp_xlsx)
+        return temp_xlsx
+    except Exception:
+        return input_path
+
+
 def try_libreoffice_convert(input_path, output_path):
     """Use LibreOffice Calc headless if installed for pixel-perfect XLS/XLSX->PDF."""
     soffice = shutil.which("soffice") or shutil.which("libreoffice")
@@ -15,14 +36,15 @@ def try_libreoffice_convert(input_path, output_path):
         return False
     try:
         with tempfile.TemporaryDirectory() as tmpdir:
+            source_path = prepare_fit_to_page_xlsx(input_path, tmpdir)
             subprocess.run(
-                [soffice, "--headless", "--convert-to", "pdf", "--outdir", tmpdir, input_path],
+                [soffice, "--headless", "--convert-to", "pdf", "--outdir", tmpdir, source_path],
                 check=True,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 timeout=60,
             )
-            base = os.path.splitext(os.path.basename(input_path))[0] + ".pdf"
+            base = os.path.splitext(os.path.basename(source_path))[0] + ".pdf"
             generated = os.path.join(tmpdir, base)
             if os.path.exists(generated):
                 shutil.move(generated, output_path)
@@ -66,43 +88,66 @@ def excel_to_pdf(input_path, output_path):
         print(f"Error loading Excel file: {e}", file=sys.stderr)
         sys.exit(1)
         
-    html_content = "<html><body style='font-family: Arial, sans-serif; padding: 25px; color: #1e293b;'>"
-    
+    max_cols = max((max((len(r) for r in rows), default=0) for _, rows in sheets), default=0)
+    is_wide = max_cols > 5
+    page_w, page_h = (842, 595) if is_wide else (595, 842)
+    font_px = "7.5px" if max_cols > 8 else "8.5px"
+
+    css = f"""
+    @page {{ size: {'A4 landscape' if is_wide else 'A4 portrait'}; margin: 10mm; }}
+    body {{ font-family: Helvetica, Arial, sans-serif; color: #1e293b; margin: 0; padding: 0; }}
+    h2 {{ color: #1e3a8a; border-bottom: 1.5px solid #cbd5e1; padding-bottom: 4px; font-size: 13px; margin: 0 0 8px 0; }}
+    table {{ border-collapse: collapse; width: 100%; table-layout: auto; font-size: {font_px}; margin-bottom: 16px; }}
+    th, td {{ border: 0.75px solid #cbd5e1; padding: 4px 5px; word-wrap: break-word; vertical-align: top; }}
+    tr.header td {{ background-color: #e2e8f0; font-weight: bold; color: #0f172a; }}
+    tr.even td {{ background-color: #f8fafc; }}
+    .sheet-break {{ page-break-before: always; }}
+    """
+
+    html_content = f"<html><head><style>{css}</style></head><body>"
+    rendered_sheets = 0
+
     for sheet_name, rows in sheets:
         if not rows or all(all(v is None or str(v) == '' for v in row) for row in rows):
             continue
-            
-        html_content += f"<h2 style='color: #1e3a8a; border-bottom: 2px solid #cbd5e1; padding-bottom: 6px; font-size: 16px; margin-top: 20px;'>{html.escape(str(sheet_name))}</h2>"
-        html_content += "<table style='border-collapse: collapse; font-size: 9px; margin-bottom: 30px; width: 100%; min-width: 400px;'>"
-        
+
+        break_cls = " class='sheet-break'" if rendered_sheets > 0 else ""
+        rendered_sheets += 1
+        html_content += f"<h2{break_cls}>{html.escape(str(sheet_name))}</h2>"
+        html_content += "<table>"
+
         for row_idx, row in enumerate(rows):
             if all(v is None or str(v) == '' for v in row):
                 continue
-                
-            html_content += "<tr>"
+
+            row_cls = "header" if row_idx == 0 else ("even" if row_idx % 2 == 0 else "")
+            html_content += f"<tr class='{row_cls}'>"
             for cell_val in row:
                 val = str(cell_val) if cell_val is not None else ""
-                bg_style = "background-color: #f8fafc;" if row_idx == 0 else ""
-                weight_style = "font-weight: bold; color: #0f172a;" if row_idx == 0 else ""
-                
                 try:
                     float(val)
                     align_style = "text-align: right;"
                 except ValueError:
                     align_style = "text-align: left;"
-                    
-                html_content += f"<td style='border: 1px solid #cbd5e1; padding: 5px; min-width: 40px; {bg_style} {weight_style} {align_style}'>{html.escape(val)}</td>"
+
+                html_content += f"<td style='{align_style}'>{html.escape(val)}</td>"
             html_content += "</tr>"
         html_content += "</table>"
-        
+
     html_content += "</body></html>"
-    
+
     try:
-        fitz_doc = fitz.open(stream=html_content.encode('utf-8'), filetype='html')
-        pdf_bytes = fitz_doc.convert_to_pdf()
-        with open(output_path, "wb") as f:
-            f.write(pdf_bytes)
-        fitz_doc.close()
+        story = fitz.Story(html=html_content)
+        writer = fitz.DocumentWriter(output_path)
+        mediabox = fitz.Rect(0, 0, page_w, page_h)
+        content_rect = fitz.Rect(28, 28, page_w - 28, page_h - 28)
+        more = True
+        while more:
+            dev = writer.begin_page(mediabox)
+            more, _ = story.place(content_rect)
+            story.draw(dev, None)
+            writer.end_page()
+        writer.close()
     except Exception as e:
         print(f"Error generating PDF: {e}", file=sys.stderr)
         sys.exit(1)
